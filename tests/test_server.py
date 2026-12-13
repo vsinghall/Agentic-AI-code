@@ -164,5 +164,98 @@ class IndicatorTests(unittest.TestCase):
         )
 
 
+class DerivativeScreenTests(unittest.TestCase):
+    def test_derivative_catalog_maps_nfo_equity_and_indices_and_bfo_index(self):
+        expiry = (datetime.now(server.INDIA_TZ).date() + timedelta(days=14)).isoformat()
+        yesterday = (datetime.now(server.INDIA_TZ).date() - timedelta(days=1)).isoformat()
+        rows = {
+            "NSE": [
+                {"exchange": "NSE", "tradingsymbol": "NIFTY 50", "name": "NIFTY 50", "instrument_token": "1", "segment": "INDICES", "instrument_type": "EQ"},
+                {"exchange": "NSE", "tradingsymbol": "INFY", "name": "Infosys", "instrument_token": "2", "segment": "NSE", "instrument_type": "EQ"},
+            ],
+            "BSE": [
+                {"exchange": "BSE", "tradingsymbol": "SENSEX", "name": "SENSEX", "instrument_token": "3", "segment": "INDICES", "instrument_type": "EQ"},
+            ],
+            "NFO": [
+                {"exchange": "NFO", "tradingsymbol": "NIFTY26DEC25000CE", "name": "NIFTY", "instrument_token": "4", "segment": "NFO-OPT", "instrument_type": "CE", "expiry": expiry, "strike": "25000", "lot_size": "75"},
+                {"exchange": "NFO", "tradingsymbol": "INFY26DEC1500PE", "name": "INFY", "instrument_token": "5", "segment": "NFO-OPT", "instrument_type": "PE", "expiry": expiry, "strike": "1500", "lot_size": "400"},
+                {"exchange": "NFO", "tradingsymbol": "INFY26NOV1500PE", "name": "INFY", "instrument_token": "6", "segment": "NFO-OPT", "instrument_type": "PE", "expiry": yesterday, "strike": "1500", "lot_size": "400"},
+            ],
+            "BFO": [
+                {"exchange": "BFO", "tradingsymbol": "SENSEX26DEC85000PE", "name": "SENSEX", "instrument_token": "7", "segment": "BFO-OPT", "instrument_type": "PE", "expiry": expiry, "strike": "85000", "lot_size": "20"},
+            ],
+        }
+        with patch.object(server, "_instrument_rows", side_effect=lambda exchange: rows[exchange]):
+            underlyings, contracts = server._derivative_catalog()
+
+        by_key = {(item["exchange"], item["symbol"]): item for item in underlyings}
+        self.assertEqual(set(by_key), {("NFO", "NIFTY"), ("NFO", "INFY"), ("BFO", "SENSEX")})
+        self.assertEqual(by_key[("NFO", "NIFTY")]["underlyingExchange"], "NSE")
+        self.assertEqual(by_key[("BFO", "SENSEX")]["underlyingExchange"], "BSE")
+        self.assertEqual(by_key[("NFO", "INFY")]["expiries"], [expiry])
+        self.assertEqual(len(contracts[("NFO", "INFY", expiry)]), 1)
+
+    def test_instrument_list_decompresses_and_caches_kite_csv(self):
+        payload = server.gzip.compress(
+            b"instrument_token,exchange,tradingsymbol,segment,instrument_type\n"
+            b"123,NSE,NIFTY 50,INDICES,EQ\n"
+        )
+        with patch.dict(server.INSTRUMENT_CACHE["by_exchange"], {}, clear=True), patch.object(
+            server, "_kite_request", return_value=payload
+        ) as request:
+            first = server._instrument_rows("NSE")
+            second = server._instrument_rows("NSE")
+
+        self.assertEqual(first, second)
+        self.assertEqual(first[0]["instrument_token"], "123")
+        request.assert_called_once_with("/instruments/NSE", raw=True)
+
+    def test_direction_requires_daily_and_intraday_agreement(self):
+        self.assertEqual(server._combined_direction("bullish", "bullish"), "bullish")
+        self.assertEqual(server._combined_direction("bearish", "bearish"), "bearish")
+        self.assertEqual(server._combined_direction("bullish", "bearish"), "neutral")
+        self.assertEqual(server._combined_direction("neutral", "bullish"), "neutral")
+
+    def test_candidates_require_complete_liquid_quotes_and_rank_spread_first(self):
+        contracts = [
+            {"tradingsymbol": "NIFTYCE25000", "instrument_type": "CE", "strike": "25000", "expiry": "2026-12-31", "lot_size": "75"},
+            {"tradingsymbol": "NIFTYCE25050", "instrument_type": "CE", "strike": "25050", "expiry": "2026-12-31", "lot_size": "75"},
+            {"tradingsymbol": "NIFTYCE24950", "instrument_type": "CE", "strike": "24950", "expiry": "2026-12-31", "lot_size": "75"},
+            {"tradingsymbol": "NIFTYCE25100", "instrument_type": "CE", "strike": "25100", "expiry": "2026-12-31", "lot_size": "75"},
+        ]
+        quote_data = {
+            "NFO:NIFTYCE25000": {
+                "last_price": 10,
+                "volume": 1000,
+                "oi": 1200,
+                "depth": {"buy": [{"price": 9.9}], "sell": [{"price": 10.1}]},
+            },
+            "NFO:NIFTYCE25050": {
+                "last_price": 10,
+                "volume": 900,
+                "open_interest": 1000,
+                "depth": {"buy": [{"price": 9.99}], "sell": [{"price": 10.01}]},
+            },
+            "NFO:NIFTYCE24950": {
+                "last_price": 10,
+                "volume": 100,
+                "oi": 0,
+                "depth": {"buy": [{"price": 9.99}], "sell": [{"price": 10.01}]},
+            },
+            "NFO:NIFTYCE25100": {
+                "last_price": 10,
+                "volume": 1000,
+                "oi": 1000,
+                "depth": {"buy": [{"price": 9.9}], "sell": []},
+            },
+        }
+        with patch.object(server, "_kite_request", return_value=quote_data):
+            candidates = server._option_candidates(contracts, "NFO", "CE", 25020)
+
+        self.assertEqual([item["symbol"] for item in candidates], ["NIFTYCE25050", "NIFTYCE25000"])
+        self.assertEqual(candidates[0]["lotSize"], 75)
+        self.assertGreater(candidates[1]["spreadPct"], candidates[0]["spreadPct"])
+
+
 if __name__ == "__main__":
     unittest.main()

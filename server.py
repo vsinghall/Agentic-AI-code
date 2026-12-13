@@ -7,6 +7,7 @@ import hashlib
 import html
 import io
 import json
+import math
 import os
 import re
 import statistics
@@ -30,9 +31,21 @@ KITE_LOGIN = "https://kite.zerodha.com/connect/login"
 KITE_API_KEY = os.environ.get("ZERODHA_API_KEY", "").strip()
 KITE_API_SECRET = os.environ.get("ZERODHA_API_SECRET", "").strip()
 KITE_ACCESS_TOKEN = ""
-INSTRUMENT_CACHE = {"expires_at": 0.0, "token": None}
+INSTRUMENT_CACHE = {"by_exchange": {}}
 OUTLOOK_CACHE = {"expires_at": 0.0, "data": None}
+FO_ANALYSIS_CACHE = {"key": None, "expires_at": 0.0, "data": None}
+INSTRUMENT_CACHE_LOCK = threading.Lock()
 INDIA_TZ = ZoneInfo("Asia/Kolkata")
+DERIVATIVE_EXCHANGES = ("NFO", "BFO")
+INDEX_UNDERLYING_ALIASES = {
+    "NIFTY": ("NSE", "NIFTY 50"),
+    "BANKNIFTY": ("NSE", "NIFTY BANK"),
+    "FINNIFTY": ("NSE", "NIFTY FIN SERVICE"),
+    "MIDCPNIFTY": ("NSE", "NIFTY MID SELECT"),
+    "NIFTYNXT50": ("NSE", "NIFTY NEXT 50"),
+    "SENSEX": ("BSE", "SENSEX"),
+    "BANKEX": ("BSE", "BANKEX"),
+}
 NEWS_FEEDS = (
     ("BBC World", "https://feeds.bbci.co.uk/news/world/rss.xml", False),
     ("BBC Business", "https://feeds.bbci.co.uk/news/business/rss.xml", False),
@@ -216,27 +229,144 @@ def _kite_request(path, params=None, form=None, raw=False):
     return response_data.get("data", {})
 
 
-def _nifty_instrument_token():
-    if INSTRUMENT_CACHE["token"] and INSTRUMENT_CACHE["expires_at"] > time.time():
-        return INSTRUMENT_CACHE["token"]
+def _instrument_rows(exchange):
+    with INSTRUMENT_CACHE_LOCK:
+        cache_entry = INSTRUMENT_CACHE["by_exchange"].get(exchange)
+        if cache_entry and cache_entry["expires_at"] > time.time():
+            return cache_entry["rows"]
 
-    payload = _kite_request("/instruments/NSE", raw=True)
-    if payload[:2] == b"\x1f\x8b":
-        payload = gzip.decompress(payload)
-    try:
-        rows = csv.DictReader(io.StringIO(payload.decode("utf-8")))
-        for row in rows:
-            if (
-                row.get("exchange") == "NSE"
-                and row.get("tradingsymbol") == "NIFTY 50"
-                and row.get("segment") == "INDICES"
-            ):
-                INSTRUMENT_CACHE["token"] = row["instrument_token"]
-                INSTRUMENT_CACHE["expires_at"] = time.time() + 86400
-                return INSTRUMENT_CACHE["token"]
-    except (UnicodeDecodeError, csv.Error):
-        raise KiteAPIError("Could not read the NSE instrument list from Kite Connect.") from None
+        payload = _kite_request(f"/instruments/{exchange}", raw=True)
+        if payload[:2] == b"\x1f\x8b":
+            try:
+                payload = gzip.decompress(payload)
+            except (OSError, EOFError):
+                raise KiteAPIError(f"Could not decompress the {exchange} instrument list from Kite Connect.") from None
+        try:
+            rows = list(csv.DictReader(io.StringIO(payload.decode("utf-8"))))
+        except (UnicodeDecodeError, csv.Error):
+            raise KiteAPIError(f"Could not read the {exchange} instrument list from Kite Connect.") from None
+        if not rows:
+            raise KiteAPIError(f"Kite Connect returned an empty {exchange} instrument list.")
+        INSTRUMENT_CACHE["by_exchange"][exchange] = {
+            "expires_at": time.time() + 86400,
+            "rows": rows,
+        }
+        return rows
+
+
+def _nifty_instrument_token():
+    for row in _instrument_rows("NSE"):
+        if (
+            row.get("exchange") == "NSE"
+            and row.get("tradingsymbol") == "NIFTY 50"
+            and row.get("segment") == "INDICES"
+        ):
+            return row["instrument_token"]
     raise KiteAPIError("NIFTY 50 was not found in the Kite NSE instrument list.")
+
+
+def _cash_instrument(exchange, symbol, cash_rows):
+    matches = [
+        row for row in cash_rows.get(exchange, [])
+        if row.get("exchange") == exchange
+        and row.get("tradingsymbol", "").upper() == symbol.upper()
+        and (row.get("segment") == "INDICES" or row.get("instrument_type") == "EQ")
+    ]
+    return matches[0] if matches else None
+
+
+def _resolve_option_underlying(contract, cash_rows):
+    derivative_exchange = contract.get("exchange", "")
+    preferred_exchange = "BSE" if derivative_exchange == "BFO" else "NSE"
+    other_exchange = "NSE" if preferred_exchange == "BSE" else "BSE"
+    tradingsymbol = contract.get("tradingsymbol", "").upper()
+
+    for prefix, (exchange, cash_symbol) in sorted(
+        INDEX_UNDERLYING_ALIASES.items(), key=lambda entry: len(entry[0]), reverse=True
+    ):
+        if tradingsymbol.startswith(prefix):
+            instrument = _cash_instrument(exchange, cash_symbol, cash_rows)
+            if instrument:
+                return prefix, exchange, instrument
+
+    for exchange in (preferred_exchange, other_exchange):
+        symbols = sorted(
+            {
+                row.get("tradingsymbol", "")
+                for row in cash_rows.get(exchange, [])
+                if row.get("exchange") == exchange
+                and (row.get("segment") == "INDICES" or row.get("instrument_type") == "EQ")
+                and row.get("tradingsymbol")
+            },
+            key=len,
+            reverse=True,
+        )
+        for symbol in symbols:
+            if tradingsymbol.startswith(symbol.upper()):
+                instrument = _cash_instrument(exchange, symbol, cash_rows)
+                if instrument:
+                    return symbol, exchange, instrument
+
+    name = contract.get("name", "").strip()
+    if name:
+        for exchange in (preferred_exchange, other_exchange):
+            instrument = _cash_instrument(exchange, name, cash_rows)
+            if instrument:
+                return name, exchange, instrument
+    return None
+
+
+def _derivative_catalog():
+    today = datetime.now(INDIA_TZ).date().isoformat()
+    cash_rows = {exchange: _instrument_rows(exchange) for exchange in ("NSE", "BSE")}
+    groups = {}
+    contracts_by_expiry = {}
+
+    for exchange in DERIVATIVE_EXCHANGES:
+        for contract in _instrument_rows(exchange):
+            expiry = contract.get("expiry", "")
+            if (
+                contract.get("exchange") != exchange
+                or contract.get("segment") != f"{exchange}-OPT"
+                or contract.get("instrument_type") not in ("CE", "PE")
+                or not expiry
+                or expiry < today
+            ):
+                continue
+            underlying = _resolve_option_underlying(contract, cash_rows)
+            if not underlying:
+                continue
+            symbol, underlying_exchange, cash_instrument = underlying
+            key = (exchange, symbol)
+            group = groups.setdefault(key, {
+                "exchange": exchange,
+                "symbol": symbol,
+                "underlyingExchange": underlying_exchange,
+                "underlyingSymbol": cash_instrument["tradingsymbol"],
+                "instrumentToken": cash_instrument["instrument_token"],
+                "label": cash_instrument.get("name") or cash_instrument["tradingsymbol"],
+                "expiries": set(),
+            })
+            group["expiries"].add(expiry)
+            contracts_by_expiry.setdefault((exchange, symbol, expiry), []).append(contract)
+
+    underlyings = []
+    for group in groups.values():
+        group["expiries"] = sorted(group["expiries"])
+        group["key"] = f"{group['exchange']}:{group['symbol']}"
+        underlyings.append(group)
+    underlyings.sort(key=lambda item: (item["exchange"], item["label"].casefold(), item["symbol"]))
+    return underlyings, contracts_by_expiry
+
+
+def fetch_derivatives_universe():
+    underlyings, _ = _derivative_catalog()
+    return {
+        "underlyings": [
+            {key: value for key, value in item.items() if key != "instrumentToken"}
+            for item in underlyings
+        ]
+    }
 
 
 def _as_datetime(value):
@@ -277,9 +407,9 @@ def _historical_analogs(closes, ema20_values, ema50_values, rsi_values, directio
     }
 
 
-def _build_outlook(candles):
+def _build_outlook(candles, instrument_name="NIFTY 50"):
     if len(candles) < 60:
-        raise KiteAPIError("Kite returned fewer than 60 daily candles; there is not enough history for this outlook.")
+        raise KiteAPIError(f"Kite returned fewer than 60 daily candles for {instrument_name}.")
 
     closes = [float(candle[4]) for candle in candles]
     ema20_values = ema_series(closes, 20)
@@ -288,7 +418,7 @@ def _build_outlook(candles):
     last_index = len(candles) - 1
     rsi = rsi_values[last_index]
     if rsi is None:
-        raise KiteAPIError("There is not enough NIFTY history to calculate RSI.")
+        raise KiteAPIError(f"There is not enough history to calculate RSI for {instrument_name}.")
 
     close = closes[last_index]
     ema20 = ema20_values[last_index]
@@ -332,6 +462,200 @@ def _build_outlook(candles):
         "historicalAnalogs": historical_analogs,
         "lookbackSessions": len(candles),
     }
+
+
+def _quote_number(value, field_name):
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise KiteAPIError(f"Kite returned an invalid {field_name} quote.") from None
+    if not math.isfinite(number):
+        raise KiteAPIError(f"Kite returned an invalid {field_name} quote.")
+    return number
+
+
+def _intraday_trend(candles, instrument_name):
+    if len(candles) < 20:
+        return {
+            "direction": "neutral",
+            "asOf": None,
+            "message": f"Not enough recent 5-minute candles to classify {instrument_name}'s intraday trend.",
+        }
+
+    closes = [float(candle[4]) for candle in candles]
+    rsi = rsi_series(closes)[-1]
+    if rsi is None:
+        return {
+            "direction": "neutral",
+            "asOf": None,
+            "message": f"Not enough recent 5-minute candles to calculate RSI for {instrument_name}.",
+        }
+
+    direction = classify_regime(closes[-1], ema_series(closes, 9)[-1], ema_series(closes, 20)[-1], rsi)
+    as_of = _as_datetime(candles[-1][0]).astimezone(INDIA_TZ).strftime("%d %b %Y, %H:%M IST")
+    return {
+        "direction": direction,
+        "asOf": as_of,
+        "lastPrice": closes[-1],
+        "rsi": rsi,
+        "message": f"5-minute EMA 9/20 and RSI (14) filter, as of {as_of}.",
+    }
+
+
+def _combined_direction(daily_direction, intraday_direction):
+    if daily_direction in ("bullish", "bearish") and daily_direction == intraday_direction:
+        return daily_direction
+    return "neutral"
+
+
+def _option_candidates(contracts, exchange, side, spot):
+    matching = [
+        contract for contract in contracts
+        if contract.get("instrument_type") == side
+    ]
+    near_atm = sorted(
+        matching,
+        key=lambda contract: abs(_quote_number(contract.get("strike"), "option strike") - spot),
+    )[:7]
+    if not near_atm:
+        return []
+
+    quote_keys = [
+        f"{exchange}:{contract['tradingsymbol']}"
+        for contract in near_atm
+    ]
+    quote_data = _kite_request(
+        "/quote",
+        params=[("i", quote_key) for quote_key in quote_keys],
+    )
+    candidates = []
+    for contract, quote_key in zip(near_atm, quote_keys):
+        quote = quote_data.get(quote_key)
+        if not quote:
+            continue
+        depth = quote.get("depth") or {}
+        bids = depth.get("buy") or []
+        asks = depth.get("sell") or []
+        oi_value = quote.get("oi")
+        if oi_value is None:
+            oi_value = quote.get("open_interest")
+        if (
+            not bids
+            or not asks
+            or bids[0].get("price") is None
+            or asks[0].get("price") is None
+            or oi_value is None
+            or quote.get("last_price") is None
+            or quote.get("volume") is None
+        ):
+            continue
+        bid = _quote_number(bids[0].get("price"), "bid")
+        ask = _quote_number(asks[0].get("price"), "ask")
+        last_price = _quote_number(quote.get("last_price"), "option premium")
+        volume = _quote_number(quote.get("volume"), "option volume")
+        open_interest = _quote_number(oi_value, "option open interest")
+        if bid <= 0 or ask < bid or last_price <= 0 or volume <= 0 or open_interest <= 0:
+            continue
+        midpoint = (bid + ask) / 2
+        candidates.append({
+            "symbol": contract["tradingsymbol"],
+            "side": side,
+            "expiry": contract["expiry"],
+            "strike": _quote_number(contract.get("strike"), "option strike"),
+            "lotSize": int(contract["lot_size"]),
+            "lastPrice": last_price,
+            "bid": bid,
+            "ask": ask,
+            "spreadPct": ((ask - bid) / midpoint) * 100 if midpoint else 0,
+            "volume": int(volume),
+            "openInterest": int(open_interest),
+            "quoteAsOf": quote.get("timestamp") or quote.get("last_trade_time"),
+        })
+    candidates.sort(
+        key=lambda candidate: (
+            candidate["spreadPct"],
+            -candidate["openInterest"],
+            -candidate["volume"],
+            abs(candidate["strike"] - spot),
+        )
+    )
+    return candidates[:3]
+
+
+def fetch_derivatives_analysis(exchange, symbol, expiry):
+    cache_key = (exchange, symbol, expiry)
+    if (
+        FO_ANALYSIS_CACHE["key"] == cache_key
+        and FO_ANALYSIS_CACHE["expires_at"] > time.time()
+        and FO_ANALYSIS_CACHE["data"]
+    ):
+        return FO_ANALYSIS_CACHE["data"]
+
+    underlyings, contracts_by_expiry = _derivative_catalog()
+    underlying = next(
+        (item for item in underlyings if item["exchange"] == exchange and item["symbol"] == symbol),
+        None,
+    )
+    if not underlying or expiry not in underlying["expiries"]:
+        raise KiteAPIError("Choose an underlying and expiry from the current Kite F&O list.")
+
+    contracts = contracts_by_expiry.get((exchange, symbol, expiry), [])
+    if not contracts:
+        raise KiteAPIError("No current option contracts were found for that expiry.")
+
+    underlying_key = f"{underlying['underlyingExchange']}:{underlying['underlyingSymbol']}"
+    spot_quotes = _kite_request("/quote/ohlc", params=[("i", underlying_key)])
+    spot_quote = spot_quotes.get(underlying_key)
+    if not spot_quote or "last_price" not in spot_quote:
+        raise KiteAPIError(f"Kite has no current quote for {underlying['label']}.")
+    spot = _quote_number(spot_quote["last_price"], "underlying")
+    if spot <= 0:
+        raise KiteAPIError(f"Kite returned no usable current price for {underlying['label']}.")
+
+    now = datetime.now(INDIA_TZ)
+    daily_start = (now.date() - timedelta(days=500)).strftime("%Y-%m-%d")
+    daily_data = _kite_request(
+        f"/instruments/historical/{underlying['instrumentToken']}/day",
+        params={"from": f"{daily_start} 00:00:00", "to": f"{now.date()} 23:59:59"},
+    )
+    daily_candles = daily_data.get("candles", [])
+    if daily_candles and _as_datetime(daily_candles[-1][0]).astimezone(INDIA_TZ).date() == now.date() and now.time() < datetime_time(15, 30):
+        daily_candles = daily_candles[:-1]
+    daily = _build_outlook(daily_candles, underlying["label"])
+
+    intraday_start = (now.date() - timedelta(days=7)).strftime("%Y-%m-%d")
+    intraday_data = _kite_request(
+        f"/instruments/historical/{underlying['instrumentToken']}/5minute",
+        params={"from": f"{intraday_start} 00:00:00", "to": now.strftime("%Y-%m-%d %H:%M:%S")},
+    )
+    intraday = _intraday_trend(intraday_data.get("candles", []), underlying["label"])
+    direction = _combined_direction(daily["direction"], intraday["direction"])
+
+    option_side = "CE" if direction == "bullish" else "PE" if direction == "bearish" else None
+    candidates = _option_candidates(contracts, exchange, option_side, spot) if option_side else []
+    result = {
+        "underlying": {
+            key: value for key, value in underlying.items() if key != "instrumentToken"
+        },
+        "spot": spot,
+        "spotQuoteAsOf": spot_quote.get("timestamp") or spot_quote.get("last_trade_time"),
+        "expiry": expiry,
+        "daily": daily,
+        "intraday": intraday,
+        "direction": direction,
+        "optionSide": option_side,
+        "candidates": candidates,
+        "candidateNote": (
+            "Candidates are ranked from the nearest strikes with two-sided quotes, positive volume and open interest, "
+            "then ordered by spread, open interest and volume. This is a market-data screen, not a buy instruction."
+        ),
+    }
+    FO_ANALYSIS_CACHE.update({
+        "key": cache_key,
+        "expires_at": time.time() + 15,
+        "data": result,
+    })
+    return result
 
 
 def fetch_nifty_outlook():
@@ -627,6 +951,43 @@ class AppHandler(SimpleHTTPRequestHandler):
                 self._send_json(502, {"error": str(error)})
             return
 
+        if parsed.path in ("/api/market/derivatives", "/api/market/derivatives/analysis"):
+            if not KITE_ACCESS_TOKEN:
+                self._send_json(401, {"error": "Connect your Zerodha account through Kite login first."})
+                return
+            if parsed.path == "/api/market/derivatives":
+                try:
+                    self._send_json(200, fetch_derivatives_universe())
+                except KiteAPIError as error:
+                    status = 401 if "session has expired" in str(error).lower() else 502
+                    if status == 401:
+                        KITE_ACCESS_TOKEN = ""
+                        OUTLOOK_CACHE.update({"expires_at": 0.0, "data": None})
+                        FO_ANALYSIS_CACHE.update({"key": None, "expires_at": 0.0, "data": None})
+                    self._send_json(status, {"error": str(error)})
+                return
+
+            query = parse_qs(parsed.query)
+            exchange = query.get("exchange", [""])[0].upper()
+            symbol = query.get("symbol", [""])[0].upper()
+            expiry = query.get("expiry", [""])[0]
+            if (
+                exchange not in DERIVATIVE_EXCHANGES
+                or not re.fullmatch(r"[A-Z0-9&._-]{1,32}", symbol)
+                or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", expiry)
+            ):
+                self._send_json(400, {"error": "Choose a listed F&O underlying and expiry."})
+                return
+            try:
+                self._send_json(200, fetch_derivatives_analysis(exchange, symbol, expiry))
+            except KiteAPIError as error:
+                status = 401 if "session has expired" in str(error).lower() else 502
+                if status == 401:
+                    KITE_ACCESS_TOKEN = ""
+                    FO_ANALYSIS_CACHE.update({"key": None, "expires_at": 0.0, "data": None})
+                self._send_json(status, {"error": str(error)})
+            return
+
         if parsed.path == "/kite/login":
             if not KITE_API_KEY or not KITE_API_SECRET:
                 self._send_callback_page(503, "Kite API credentials are not configured on this local server.")
@@ -650,6 +1011,7 @@ class AppHandler(SimpleHTTPRequestHandler):
             try:
                 KITE_ACCESS_TOKEN = exchange_request_token(request_token)
                 OUTLOOK_CACHE.update({"expires_at": 0.0, "data": None})
+                FO_ANALYSIS_CACHE.update({"key": None, "expires_at": 0.0, "data": None})
             except KiteAPIError as error:
                 self._send_callback_page(502, str(error))
                 return
@@ -669,6 +1031,8 @@ class AppHandler(SimpleHTTPRequestHandler):
                 status = 401 if "session has expired" in str(error).lower() else 502
                 if status == 401:
                     KITE_ACCESS_TOKEN = ""
+                    OUTLOOK_CACHE.update({"expires_at": 0.0, "data": None})
+                    FO_ANALYSIS_CACHE.update({"key": None, "expires_at": 0.0, "data": None})
                 self._send_json(status, {"error": str(error)})
                 return
             self._send_json(200, outlook)
@@ -681,6 +1045,7 @@ class AppHandler(SimpleHTTPRequestHandler):
         if urlsplit(self.path).path == "/api/disconnect":
             KITE_ACCESS_TOKEN = ""
             OUTLOOK_CACHE.update({"expires_at": 0.0, "data": None})
+            FO_ANALYSIS_CACHE.update({"key": None, "expires_at": 0.0, "data": None})
             self._send_json(200, {"connected": False})
             return
         self._send_json(404, {"error": "Unknown local app endpoint."})

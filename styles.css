@@ -232,7 +232,19 @@ h1 span { color: var(--green); }
 .history-context > strong { display: block; margin-top: 10px; color: var(--green); font: 600 17px "Manrope", sans-serif; }
 .history-context > p:last-child { margin: 6px 0 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
 .market-disclaimer { margin: 12px 0 0; color: #7e887f; font-size: 10px; line-height: 1.6; }
-.next-session-card, .next-session-news { margin-top: 18px; padding: 18px; border: 1px solid #303731; border-radius: 9px; background: var(--panel); }
+.fo-controls, .next-session-card, .fo-candidates, .next-session-news { margin-top: 18px; padding: 18px; border: 1px solid #303731; border-radius: 9px; background: var(--panel); }
+.fo-controls .primary-button { margin-top: 15px; }
+.fo-universe-status, .fo-candidates-status { margin: 10px 0 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
+.fo-candidates h2 { margin: 6px 0 0; font: 700 19px/1.3 "Manrope", sans-serif; letter-spacing: -.45px; }
+.fo-candidate { margin-top: 12px; padding: 13px; border: 1px solid #303731; border-radius: 7px; background: #151915; }
+.fo-candidate-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 12px; }
+.fo-candidate-heading strong { color: var(--text); font: 600 12px "DM Mono", monospace; }
+.fo-candidate-heading span { color: var(--green); font: 10px "DM Mono", monospace; }
+.fo-candidate-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; overflow: hidden; margin-top: 10px; border: 1px solid #303731; border-radius: 5px; background: #303731; }
+.fo-candidate-metrics > div { min-width: 0; padding: 9px; background: #171b18; }
+.fo-candidate-metrics span { display: block; color: var(--subtle); font-size: 9px; }
+.fo-candidate-metrics strong { display: block; margin-top: 5px; overflow-wrap: anywhere; color: #dce2dc; font: 500 10px "DM Mono", monospace; }
+.next-session-card, .next-session-news { margin-top: 14px; }
 .next-session-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .next-session-head h2, .next-session-news h2 { margin: 6px 0 0; font: 700 19px/1.3 "Manrope", sans-serif; letter-spacing: -.45px; }
 .watch-status { flex: 0 0 auto; padding: 6px 8px; border: 1px solid #41463b; border-radius: 5px; color: var(--amber); font: 9px "DM Mono", monospace; letter-spacing: .5px; }

@@ -43,10 +43,19 @@ const weekChart = document.querySelector("#week-chart");
 const nextSessionNewsStatus = document.querySelector("#next-news-status");
 const nextSessionNewsThemes = document.querySelector("#next-news-themes");
 const nextSessionNewsItems = document.querySelector("#next-news-items");
+const foUnderlyingSelect = document.querySelector("#fo-underlying");
+const foExpirySelect = document.querySelector("#fo-expiry");
+const foAnalyzeButton = document.querySelector("#fo-analyze");
+const foUniverseStatus = document.querySelector("#fo-universe-status");
+const foError = document.querySelector("#fo-error");
+const foCandidatesStatus = document.querySelector("#fo-candidates-status");
+const foCandidatesList = document.querySelector("#fo-candidates-list");
 
 let latestAnalysis = null;
 let latestMarketOutlook = null;
+let latestFoAnalysis = null;
 let latestMorningNews = null;
+let foUniverse = [];
 let staticDeployment = false;
 let deploymentReady;
 
@@ -84,6 +93,31 @@ function setMarketError(message) {
   marketError.hidden = !message;
 }
 
+function disableFoControls(message) {
+  foUniverse = [];
+  latestFoAnalysis = null;
+  foUnderlyingSelect.replaceChildren(new Option("Connect Kite to load instruments", ""));
+  foExpirySelect.replaceChildren(new Option("Choose an underlying first", ""));
+  foUnderlyingSelect.disabled = true;
+  foExpirySelect.disabled = true;
+  foAnalyzeButton.disabled = true;
+  foUniverseStatus.textContent = message;
+}
+
+function handleExpiredKiteSession() {
+  connectIndicator.classList.remove("connected");
+  connectIndicator.classList.add("disconnected");
+  brokerStatus.textContent = "Kite session expired";
+  brokerHelp.textContent = "Kite sessions expire daily. Reconnect using the button below.";
+  connectButton.hidden = false;
+  disconnectButton.hidden = true;
+  refreshOutlookButton.hidden = true;
+  marketResult.hidden = true;
+  latestMarketOutlook = null;
+  disableFoControls("Kite session expired; reconnect from the Outlook tab.");
+  renderNextSession();
+}
+
 async function loadDeploymentMode() {
   try {
     const response = await fetch("./deployment.json", { cache: "no-store" });
@@ -107,6 +141,7 @@ async function loadBrokerStatus() {
       connectButton.hidden = true;
       disconnectButton.hidden = true;
       refreshOutlookButton.hidden = true;
+      disableFoControls("The public GitHub Pages demo cannot access your Kite instruments or market data.");
       renderNextSession();
       return;
     }
@@ -123,15 +158,19 @@ async function loadBrokerStatus() {
       connectButton.hidden = true;
       disconnectButton.hidden = true;
       refreshOutlookButton.hidden = true;
+      disableFoControls("Configure Kite Connect locally to load F&O instruments.");
+      renderNextSession();
       return;
     }
 
     if (!status.connected) {
       brokerStatus.textContent = "Zerodha not connected";
-      brokerHelp.textContent = "Sign in through Zerodha's official Kite login. This app requests historical index candles only; it cannot place orders.";
+      brokerHelp.textContent = "Sign in through Zerodha's official Kite login. The app reads market data only and cannot place orders.";
       connectButton.hidden = false;
       disconnectButton.hidden = true;
       refreshOutlookButton.hidden = true;
+      disableFoControls("Connect Zerodha to load current NSE/BSE F&O instruments.");
+      renderNextSession();
       return;
     }
 
@@ -140,7 +179,7 @@ async function loadBrokerStatus() {
     connectButton.hidden = true;
     disconnectButton.hidden = false;
     refreshOutlookButton.hidden = false;
-    await loadMarketOutlook();
+    await Promise.all([loadMarketOutlook(), loadFoUniverse()]);
   } catch (error) {
     console.error("Could not check the local Kite connection.", error);
     connectIndicator.classList.remove("connected");
@@ -150,6 +189,8 @@ async function loadBrokerStatus() {
     connectButton.hidden = true;
     disconnectButton.hidden = true;
     refreshOutlookButton.hidden = true;
+    disableFoControls("Local Kite server unavailable; start it from the project folder.");
+    renderNextSession();
   }
 }
 
@@ -184,7 +225,6 @@ function renderMarketOutlook(data) {
     historyNote.textContent = `Only ${data.historicalAnalogs.count} prior sessions met this filter in the lookback period. No frequency is shown unless there are at least 10 examples.`;
   }
   marketResult.hidden = false;
-  renderNextSession();
 }
 
 function addThemeChip(container, label) {
@@ -298,12 +338,121 @@ function renderNextSessionNews() {
   }
 }
 
-function renderWeekChart(candles) {
+async function loadFoUniverse() {
+  foError.hidden = true;
+  foUniverseStatus.textContent = "Loading current NSE/BSE F&O instruments from Kite…";
+  foUnderlyingSelect.disabled = true;
+  foExpirySelect.disabled = true;
+  foAnalyzeButton.disabled = true;
+  let kiteSessionExpired = false;
+  try {
+    const response = await fetch("/api/market/derivatives", { cache: "no-store" });
+    const payload = await response.json();
+    if (response.status === 401) {
+      kiteSessionExpired = true;
+      handleExpiredKiteSession();
+    }
+    if (!response.ok) throw new Error(payload.error || "Could not load the current F&O instrument list.");
+    if (!Array.isArray(payload.underlyings)) {
+      throw new Error("Kite returned an invalid F&O instrument list.");
+    }
+
+    foUniverse = payload.underlyings;
+    const placeholder = new Option(
+      foUniverse.length ? "Select an index or equity" : "No current option underlyings found",
+      "",
+    );
+    foUnderlyingSelect.replaceChildren(placeholder);
+    for (const underlying of foUniverse) {
+      const option = new Option(
+        `${underlying.label} · ${underlying.symbol} (${underlying.exchange})`,
+        underlying.key,
+      );
+      foUnderlyingSelect.append(option);
+    }
+    foUnderlyingSelect.disabled = foUniverse.length === 0;
+    foUniverseStatus.textContent = foUniverse.length
+      ? `${foUniverse.length} current NSE/BSE option underlyings loaded. Instrument list is refreshed by Kite daily.`
+      : "Kite returned no current option underlyings.";
+    updateFoExpiries();
+  } catch (error) {
+    console.error("Could not load the F&O universe.", error);
+    foError.textContent = error.message || "Could not load F&O instruments. Try again after checking Kite Connect.";
+    foError.hidden = false;
+    if (!kiteSessionExpired) {
+      foUniverseStatus.textContent = "F&O instrument list unavailable.";
+      disableFoControls(foUniverseStatus.textContent);
+      renderNextSession();
+    }
+  }
+}
+
+function updateFoExpiries() {
+  const selectedKey = foUnderlyingSelect.value;
+  const selectedUnderlying = foUniverse.find((underlying) => underlying.key === selectedKey);
+  const placeholder = new Option(
+    selectedUnderlying ? "Select expiry" : "Choose an underlying first",
+    "",
+  );
+  foExpirySelect.replaceChildren(placeholder);
+  if (selectedUnderlying) {
+    for (const expiry of selectedUnderlying.expiries) {
+      foExpirySelect.append(new Option(expiry, expiry));
+    }
+  }
+  foExpirySelect.disabled = !selectedUnderlying;
+  foAnalyzeButton.disabled = !selectedUnderlying || !foExpirySelect.value;
+  latestFoAnalysis = null;
+  renderNextSession();
+}
+
+async function loadFoAnalysis() {
+  const selectedKey = foUnderlyingSelect.value;
+  const expiry = foExpirySelect.value;
+  if (!selectedKey || !expiry) {
+    foError.textContent = "Select an underlying and expiry first.";
+    foError.hidden = false;
+    return;
+  }
+
+  const [exchange, symbol] = selectedKey.split(":");
+  if (!exchange || !symbol) {
+    foError.textContent = "The selected F&O instrument is invalid. Reload the instrument list.";
+    foError.hidden = false;
+    return;
+  }
+
+  foAnalyzeButton.disabled = true;
+  foAnalyzeButton.textContent = "Loading chart and quotes…";
+  foError.hidden = true;
+  latestFoAnalysis = null;
+  renderNextSession();
+  foCandidatesStatus.textContent = "Comparing daily and 5-minute charts, then checking near-the-money quotes…";
+  try {
+    const params = new URLSearchParams({ exchange, symbol, expiry });
+    const response = await fetch(`/api/market/derivatives/analysis?${params}`, { cache: "no-store" });
+    const payload = await response.json();
+    if (response.status === 401) handleExpiredKiteSession();
+    if (!response.ok) throw new Error(payload.error || "Could not analyze this F&O selection.");
+    latestFoAnalysis = payload;
+    renderNextSession();
+  } catch (error) {
+    console.error("Could not analyze the selected F&O instrument.", error);
+    foError.textContent = error.message || "Could not analyze this selection. Refresh and try again.";
+    foError.hidden = false;
+    foCandidatesStatus.textContent = "No candidate list is available because this analysis did not complete.";
+  } finally {
+    foAnalyzeButton.disabled = !foUnderlyingSelect.value || !foExpirySelect.value;
+    foAnalyzeButton.textContent = "Analyze selection";
+  }
+}
+
+function renderWeekChart(candles, instrumentName) {
   weekChart.replaceChildren();
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   svg.setAttribute("viewBox", "0 0 360 176");
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "NIFTY 50 candlesticks for the last five completed trading sessions");
+  svg.setAttribute("aria-label", `${instrumentName} candlesticks for the last five completed trading sessions`);
 
   const highs = candles.map((candle) => candle.high);
   const lows = candles.map((candle) => candle.low);
@@ -377,19 +526,24 @@ function renderNextSession() {
   nextSessionSnapshot.hidden = true;
   nextSessionDataNote.textContent = "";
   nextSessionStatus.className = "watch-status";
+  foCandidatesList.replaceChildren();
 
-  if (!latestMarketOutlook) {
-    nextSessionTitle.textContent = "NIFTY chart data needed";
-    nextSessionStatus.textContent = staticDeployment ? "PUBLIC DEMO" : "KITE NOT CONNECTED";
+  if (!latestFoAnalysis) {
+    nextSessionTitle.textContent = "Choose an F&O underlying";
+    nextSessionStatus.textContent = staticDeployment ? "PUBLIC DEMO" : "WAITING";
     nextSessionSummary.textContent = staticDeployment
-      ? "The public GitHub Pages demo cannot access your Zerodha account or fetch NIFTY candles. Use the local app with Kite connected to build a chart-based watch."
-      : "Connect to Kite in the Outlook tab to load NIFTY 50 historical candles for this watch.";
-    nextSessionDataNote.textContent = "No option side is shown without the five-session chart.";
+      ? "The public GitHub Pages demo shows headlines only. Use the local app with Kite connected to load current NSE/BSE F&O instruments, charts, and option quotes."
+      : "Connect Zerodha, select an index or F&O equity and expiry, then analyze its daily and 5-minute charts.";
+    nextSessionDataNote.textContent = "No option side or contract shortlist is shown until chart and quote data are available.";
+    foCandidatesStatus.textContent = "Analyze a connected underlying to check current option quotes.";
     return;
   }
 
-  const data = latestMarketOutlook;
-  const candles = data.recentCandles;
+  renderFoAnalysis(latestFoAnalysis);
+}
+
+function renderFoAnalysis(data) {
+  const candles = data.daily.recentCandles;
   const candlesAreValid = Array.isArray(candles)
     && candles.length === 5
     && candles.every((candle) => (
@@ -399,47 +553,94 @@ function renderNextSession() {
       && candle.low <= Math.min(candle.open, candle.close)
     ));
 
-  if (!candlesAreValid || !Number.isFinite(data.fiveSessionChangePct)) {
-    nextSessionTitle.textContent = "NIFTY chart data incomplete";
+  if (!candlesAreValid || !Number.isFinite(data.daily.fiveSessionChangePct)) {
+    nextSessionTitle.textContent = `${data.underlying.label} chart data incomplete`;
     nextSessionStatus.textContent = "REFRESH NEEDED";
-    nextSessionSummary.textContent = "The latest market response did not include five valid completed daily candles. Refresh the NIFTY outlook before using this screen.";
+    nextSessionSummary.textContent = "The market response did not include five valid completed daily candles. Refresh the selection before using this screen.";
     nextSessionDataNote.textContent = "No directional watch is generated from incomplete chart data.";
     return;
   }
 
-  const change = data.fiveSessionChangePct;
-  const technicalDirection = data.direction;
-  const weeklyDirection = change > 0 ? "bullish" : change < 0 ? "bearish" : "neutral";
-  const aligned = technicalDirection === weeklyDirection && weeklyDirection !== "neutral";
+  const direction = data.direction;
+  const dailyDirection = data.daily.direction;
+  const intradayDirection = data.intraday.direction;
+  const change = data.daily.fiveSessionChangePct;
   const high = Math.max(...candles.map((candle) => candle.high));
   const low = Math.min(...candles.map((candle) => candle.low));
-  renderWeekChart(candles);
+  renderWeekChart(candles, data.underlying.label);
 
-  if (aligned && technicalDirection === "bullish") {
-    nextSessionTitle.textContent = "Bullish technical watch";
+  if (direction === "bullish") {
+    nextSessionTitle.textContent = `Bullish watch · ${data.underlying.label}`;
     nextSessionStatus.textContent = "BULLISH";
     nextSessionStatus.className = "watch-status bullish";
-    nextSessionSummary.textContent = "The daily technical filter and five-session move both lean higher. A CE scenario is only a watch if live NIFTY confirms above the five-session high; this app cannot check live prices. Without confirmation, there is no setup.";
-  } else if (aligned && technicalDirection === "bearish") {
-    nextSessionTitle.textContent = "Bearish technical watch";
+    nextSessionSummary.textContent = `The daily filter and latest 5-minute filter both lean higher. The screen checked ${data.optionSide} contracts for ${data.expiry}; candidates are a watchlist, not a buy instruction.`;
+  } else if (direction === "bearish") {
+    nextSessionTitle.textContent = `Bearish watch · ${data.underlying.label}`;
     nextSessionStatus.textContent = "BEARISH";
     nextSessionStatus.className = "watch-status bearish";
-    nextSessionSummary.textContent = "The daily technical filter and five-session move both lean lower. A PE scenario is only a watch if live NIFTY confirms below the five-session low; this app cannot check live prices. Without confirmation, there is no setup.";
+    nextSessionSummary.textContent = `The daily filter and latest 5-minute filter both lean lower. The screen checked ${data.optionSide} contracts for ${data.expiry}; candidates are a watchlist, not a buy instruction.`;
   } else {
-    nextSessionTitle.textContent = "Mixed — no option side";
+    nextSessionTitle.textContent = `Mixed — no option side · ${data.underlying.label}`;
     nextSessionStatus.textContent = "NO DIRECTION";
     nextSessionStatus.className = "watch-status mixed";
-    nextSessionSummary.textContent = "The daily technical filter and five-session move do not point in the same direction. No CE or PE scenario is suggested; wait for clearer chart confirmation.";
+    nextSessionSummary.textContent = `Daily filter: ${dailyDirection}. Latest 5-minute filter: ${intradayDirection}. Because they do not align, no CE or PE shortlist is produced.`;
   }
 
   document.querySelector("#next-session-change").textContent = `${change > 0 ? "+" : ""}${change.toFixed(2)}%`;
   document.querySelector("#next-session-range").textContent = `${formatPoints(low)}–${formatPoints(high)}`;
-  document.querySelector("#next-session-filter").textContent = technicalDirection === "neutral"
+  document.querySelector("#next-session-spot").textContent = formatPoints(data.spot);
+  document.querySelector("#next-session-filter").textContent = dailyDirection === "neutral"
     ? "Mixed / neutral"
-    : `${technicalDirection[0].toUpperCase()}${technicalDirection.slice(1)}`;
-  document.querySelector("#next-session-date").textContent = data.asOf;
+    : `${dailyDirection[0].toUpperCase()}${dailyDirection.slice(1)}`;
+  document.querySelector("#next-session-intraday").textContent = intradayDirection === "neutral"
+    ? "Mixed / insufficient"
+    : `${intradayDirection[0].toUpperCase()}${intradayDirection.slice(1)}`;
+  document.querySelector("#next-session-date").textContent = data.daily.asOf;
+  document.querySelector("#next-session-intraday-date").textContent = data.intraday.asOf || "Unavailable";
   nextSessionSnapshot.hidden = false;
-  nextSessionDataNote.textContent = "The chart and range use the last five completed trading sessions, which may span calendar weeks around holidays. News is shown as context only and does not change this technical watch.";
+  nextSessionDataNote.textContent = `Underlying quote as of ${data.spotQuoteAsOf || "time unavailable"}. Daily readings use completed candles; the intraday timestamp identifies the latest available 5-minute candle. News headlines are context only and do not alter this chart-based screen.`;
+
+  if (direction === "neutral") {
+    foCandidatesStatus.textContent = "No shortlist: the daily and 5-minute trend filters do not align.";
+  } else if (!data.candidates.length) {
+    foCandidatesStatus.textContent = `No ${data.optionSide} contracts met the quote, volume, and open-interest checks for this expiry.`;
+  } else {
+    foCandidatesStatus.textContent = data.candidateNote;
+    for (const candidate of data.candidates) {
+      const article = document.createElement("article");
+      article.className = "fo-candidate";
+      const heading = document.createElement("div");
+      heading.className = "fo-candidate-heading";
+      const symbol = document.createElement("strong");
+      symbol.textContent = candidate.symbol;
+      const expiry = document.createElement("span");
+      expiry.textContent = `${candidate.side} · ${candidate.expiry}`;
+      heading.append(symbol, expiry);
+
+      const details = document.createElement("div");
+      details.className = "fo-candidate-metrics";
+      const metrics = [
+        ["Strike", formatPoints(candidate.strike)],
+        ["LTP", formatRupees(candidate.lastPrice)],
+        ["Bid / ask", `${formatRupees(candidate.bid)} / ${formatRupees(candidate.ask)}`],
+        ["Spread", `${candidate.spreadPct.toFixed(2)}%`],
+        ["Volume", candidate.volume.toLocaleString("en-IN")],
+        ["Open interest", candidate.openInterest.toLocaleString("en-IN")],
+        ["Lot size", candidate.lotSize.toLocaleString("en-IN")],
+      ];
+      for (const [label, value] of metrics) {
+        const metric = document.createElement("div");
+        const name = document.createElement("span");
+        name.textContent = label;
+        const reading = document.createElement("strong");
+        reading.textContent = value;
+        metric.append(name, reading);
+        details.append(metric);
+      }
+      article.append(heading, details);
+      foCandidatesList.append(article);
+    }
+  }
 }
 
 async function loadMorningNews() {
@@ -472,16 +673,7 @@ async function loadMarketOutlook() {
     const payload = await response.json();
     if (!response.ok) {
       if (response.status === 401) {
-        connectIndicator.classList.remove("connected");
-        connectIndicator.classList.add("disconnected");
-        brokerStatus.textContent = "Kite session expired";
-        brokerHelp.textContent = "Kite sessions expire daily. Reconnect using the button below.";
-        connectButton.hidden = false;
-        disconnectButton.hidden = true;
-        refreshOutlookButton.hidden = true;
-        marketResult.hidden = true;
-        latestMarketOutlook = null;
-        renderNextSession();
+        handleExpiredKiteSession();
       }
       throw new Error(payload.error || "Could not retrieve NIFTY historical data.");
     }
@@ -697,6 +889,13 @@ analyzeTab.addEventListener("click", () => showView("analyze"));
 journalTab.addEventListener("click", () => showView("journal"));
 marketTab.addEventListener("click", () => showView("market"));
 nextSessionTab.addEventListener("click", () => showView("next-session"));
+foUnderlyingSelect.addEventListener("change", updateFoExpiries);
+foExpirySelect.addEventListener("change", () => {
+  latestFoAnalysis = null;
+  foAnalyzeButton.disabled = !foUnderlyingSelect.value || !foExpirySelect.value;
+  renderNextSession();
+});
+foAnalyzeButton.addEventListener("click", loadFoAnalysis);
 refreshOutlookButton.addEventListener("click", loadMarketOutlook);
 refreshNewsButton.addEventListener("click", loadMorningNews);
 disconnectButton.addEventListener("click", async () => {
@@ -706,6 +905,7 @@ disconnectButton.addEventListener("click", async () => {
     if (!response.ok) throw new Error("Could not clear the local Kite session.");
     marketResult.hidden = true;
     latestMarketOutlook = null;
+    disableFoControls("Reconnect Zerodha to load current NSE/BSE F&O instruments.");
     renderNextSession();
     await loadBrokerStatus();
   } catch (error) {

@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#101311" />
-    <meta name="description" content="A NIFTY market outlook based on historical daily candles and transparent technical indicators." />
-    <title>Option Lens — NIFTY market outlook</title>
+    <meta name="description" content="Indian market context and a read-only NSE/BSE F&amp;O options screen using Zerodha Kite Connect data." />
+    <title>Option Lens — Indian F&amp;O market context</title>
     <link rel="manifest" href="./manifest.json" />
     <link rel="icon" href="./icon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="./styles.css" />
@@ -22,9 +22,9 @@
 
       <main>
         <section class="intro">
-          <p class="eyebrow">NIFTY 50 · MARKET CONTEXT</p>
+          <p class="eyebrow">NSE / BSE · MARKET CONTEXT</p>
           <h1>Read the trend.<br /><span>Know the context.</span></h1>
-          <p class="intro-copy">A transparent daily-market outlook using historical candles—not a promise about what comes next.</p>
+          <p class="intro-copy">Transparent market context for Indian indices and F&amp;O equities—not a promise about what comes next.</p>
         </section>
 
         <div class="notice" role="note">
@@ -129,20 +129,40 @@
         <section id="next-session-view" class="view" hidden>
           <div class="section-heading">
             <div>
-              <p class="eyebrow">NEXT NSE SESSION · NIFTY 50</p>
-              <h2>Options watch</h2>
+              <p class="eyebrow">NSE / BSE · CURRENT F&O UNIVERSE</p>
+              <h2>Options candidate screen</h2>
             </div>
             <span class="input-tag">CONDITIONAL</span>
           </div>
-          <p class="section-copy">A technical watch from the last five completed sessions, with the morning headlines shown separately as context. Check the NSE holiday calendar and live prices yourself.</p>
+          <p class="section-copy">Choose an index or F&amp;O equity and expiry. The screen compares daily history with the latest available 5-minute trend, then shows up to three near-the-money, quote-backed contracts when the signals align.</p>
+
+          <section class="fo-controls" aria-label="F&O selection">
+            <div class="form-grid">
+              <label class="field">
+                <span>Index or equity</span>
+                <select id="fo-underlying" disabled>
+                  <option value="">Connect Kite to load instruments</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Expiry</span>
+                <select id="fo-expiry" disabled>
+                  <option value="">Choose an underlying first</option>
+                </select>
+              </label>
+            </div>
+            <button class="primary-button" id="fo-analyze" type="button" disabled>Analyze selection</button>
+            <p class="fo-universe-status" id="fo-universe-status" role="status">F&O instruments load from Kite after local connection.</p>
+            <p class="form-error" id="fo-error" role="alert" hidden></p>
+          </section>
 
           <article class="next-session-card" aria-live="polite">
             <div class="next-session-head">
               <div>
-                <p class="eyebrow">DIRECTIONAL WATCH · NOT A TRADE INSTRUCTION</p>
-                <h2 id="next-session-title">Waiting for NIFTY chart data</h2>
+                <p class="eyebrow">UNDERLYING TREND · NOT A TRADE INSTRUCTION</p>
+                <h2 id="next-session-title">Choose an F&O underlying</h2>
               </div>
-              <span class="watch-status" id="next-session-status">CHART NEEDED</span>
+              <span class="watch-status" id="next-session-status">WAITING</span>
             </div>
             <p class="next-session-summary" id="next-session-summary"></p>
             <div class="next-session-snapshot" id="next-session-snapshot" hidden>
@@ -150,12 +170,22 @@
               <div class="market-metrics week-metrics">
                 <div class="metric"><span>5-session change</span><strong id="next-session-change">—</strong></div>
                 <div class="metric"><span>5-session range</span><strong id="next-session-range">—</strong></div>
-                <div class="metric"><span>Technical filter</span><strong id="next-session-filter">—</strong></div>
-                <div class="metric"><span>Last completed candle</span><strong id="next-session-date">—</strong></div>
+                <div class="metric"><span>Underlying quote</span><strong id="next-session-spot">—</strong></div>
+                <div class="metric"><span>Daily filter</span><strong id="next-session-filter">—</strong></div>
+                <div class="metric"><span>5-minute filter</span><strong id="next-session-intraday">—</strong></div>
+                <div class="metric"><span>Last daily candle</span><strong id="next-session-date">—</strong></div>
+                <div class="metric"><span>Latest 5-minute candle</span><strong id="next-session-intraday-date">—</strong></div>
               </div>
             </div>
             <p class="next-session-data-note" id="next-session-data-note"></p>
           </article>
+
+          <section class="fo-candidates" aria-labelledby="fo-candidates-heading">
+            <p class="eyebrow">QUOTE-BACKED WATCHLIST · NO ORDERS</p>
+            <h2 id="fo-candidates-heading">Option candidates</h2>
+            <p class="fo-candidates-status" id="fo-candidates-status">Analyze an underlying to check the current option quotes.</p>
+            <div id="fo-candidates-list"></div>
+          </section>
 
           <section class="next-session-news" aria-labelledby="next-news-heading">
             <p class="eyebrow">HEADLINES · CONTEXT ONLY</p>
@@ -165,7 +195,7 @@
             <div class="next-news-items" id="next-news-items"></div>
           </section>
 
-          <p class="market-disclaimer">This screen does not select an option contract, strike, entry, stop, or target. The chart filter is descriptive and the headline tags are not sentiment analysis. Options can expire worthless; verify live index and option prices, liquidity, volatility, and your own risk limits before making any decision.</p>
+          <p class="market-disclaimer">A shortlist is not a recommendation or a promise of profit. The screen does not calculate implied volatility or option Greeks, and it cannot assess your finances or risk tolerance. Check live prices, spread, expiry, lot size, volatility, and your own risk limits. Options can expire worthless; the app never places orders.</p>
         </section>
 
         <section id="analyze-view" class="view" hidden>
