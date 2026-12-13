@@ -42,32 +42,65 @@ NEWS_FEEDS = (
 NEWS_CACHE = {"key": None, "expires_at": 0.0, "data": None}
 NEWS_CACHE_LOCK = threading.Lock()
 CATEGORY_TERMS = {
-    "india_policy": (
-        "india", "indian", "rbi", "reserve bank", "sebi", "rupee", "inr",
+    "india_equities": (
+        "nifty", "sensex", "bank nifty", "nse", "bse", "fii", "fpi",
+        "indian stock", "indian share", "indian equity", "india stock market",
+        "india share market", "indian market",
+    ),
+    "india_macro": (
+        "rbi", "reserve bank of india", "sebi", "rupee", "inr",
+        "indian inflation", "india inflation", "india gdp", "indian economy",
+        "india budget", "indian budget", "india exports", "indian exports",
+        "india imports", "indian imports", "indian bonds",
     ),
     "rates_and_inflation": (
-        "interest rate", "rate cut", "rate hike", "fed", "federal reserve", "central bank",
-        "rate decision", "monetary policy", "inflation", "cpi", "yield", "bond",
+        "federal reserve", "fed rate", "fed rates", "fed decision", "fed policy",
+        "fomc", "rate cut", "rate hike", "interest rate", "interest rates",
+        "treasury yield", "treasury yields", "us bond yield", "us bond yields",
+        "us inflation", "us cpi", "ecb rate", "bank of japan rate",
     ),
-    "commodities": ("crude", "oil", "brent", "commodity", "gold", "natural gas", "opec"),
+    "commodities": (
+        "crude oil", "brent crude", "oil prices", "oil price", "opec",
+        "natural gas prices", "lng prices", "gold price", "gold prices",
+        "bullion prices", "silver prices", "gold futures", "silver futures",
+    ),
     "global_markets": (
-        "market", "stock", "share", "equity", "wall street", "nasdaq", "dow", "s&p",
-        "nifty", "sensex", "nse", "bse", "fii", "fpi", "bank", "us", "dollar",
-        "currency", "futures",
+        "wall street", "nasdaq", "dow jones", "s&p 500", "us stocks",
+        "us stock market", "us market", "us markets", "asian stocks", "asian markets",
+        "global stocks", "global markets", "global equities", "stock futures",
     ),
     "trade_and_geopolitics": (
-        "tariff", "trade war", "trade deal", "sanction", "war", "conflict", "china",
-        "iran", "israel", "ukraine", "russia", "ceasefire",
+        "trade war", "trade deal", "trade pact", "trade agreement", "tariff",
+        "sanction", "export ban", "supply chain", "strait of hormuz",
+        "red sea shipping", "oil supply", "shipping route",
     ),
-    "economic_data": ("gdp", "growth", "jobs", "employment", "economy", "economic", "export", "import"),
 }
+INDIA_CONTEXT_TERMS = (
+    "india", "indian", "modi", "rbi", "reserve bank", "sebi", "rupee", "inr",
+)
+INDIA_ECONOMIC_TERMS = (
+    "economy", "economic", "gdp", "inflation", "cpi", "budget", "tax",
+    "trade", "export", "import", "bond", "bank", "market", "stock", "share",
+    "investment", "investor", "manufacturing", "fiscal", "monetary", "policy",
+)
+INDIAN_FINANCIAL_SECURITY_TERMS = (
+    "stock", "stocks", "share", "shares", "ipo", "ncd", "ncds",
+    "debenture", "debentures", "f&o", "futures", "options",
+    "index outlook", "investor complaints", "earnings", "dividend", "listing",
+)
+COMMODITY_MOVEMENT_TERMS = (
+    "price", "prices", "futures", "bull", "bear", "return", "returns",
+    "rise", "rises", "rally", "fall", "falls", "down", "up", "rebound",
+    "retreat", "slump", "gain", "loses", "record", "outlook", "recovery",
+    "demand", "sell-off", "surge",
+)
 CATEGORY_LABELS = {
-    "india_policy": "India / policy",
-    "rates_and_inflation": "Rates / inflation",
+    "india_equities": "Indian equities",
+    "india_macro": "India / economy & policy",
+    "rates_and_inflation": "Global rates / inflation",
     "commodities": "Commodities",
     "global_markets": "Global markets",
-    "trade_and_geopolitics": "Trade / geopolitics",
-    "economic_data": "Economic data",
+    "trade_and_geopolitics": "Trade / supply chains",
 }
 
 
@@ -360,13 +393,28 @@ def _feed_item_time(item):
     return value.astimezone(INDIA_TZ)
 
 
-def _headline_categories(title):
+def _contains_any(title, terms):
     lowered = title.casefold()
-    return [
+    return any(re.search(r"\b" + re.escape(term) + r"\b", lowered) for term in terms)
+
+
+def _headline_categories(title, finance_feed=False):
+    categories = [
         category
         for category, terms in CATEGORY_TERMS.items()
-        if any(re.search(r"\b" + re.escape(term) + r"\b", lowered) for term in terms)
+        if _contains_any(title, terms)
     ]
+    if _contains_any(title, INDIA_CONTEXT_TERMS) and _contains_any(title, INDIA_ECONOMIC_TERMS):
+        categories.append("india_macro")
+    if finance_feed and _contains_any(title, INDIAN_FINANCIAL_SECURITY_TERMS):
+        categories.append("india_equities")
+    if (
+        finance_feed
+        and _contains_any(title, ("gold", "silver", "bullion"))
+        and _contains_any(title, COMMODITY_MOVEMENT_TERMS)
+    ):
+        categories.append("commodities")
+    return list(dict.fromkeys(categories))
 
 
 def _fetch_news_feed(source, feed_url, finance_feed, window_start, window_end):
@@ -394,8 +442,8 @@ def _fetch_news_feed(source, feed_url, finance_feed, window_start, window_end):
         link = _feed_item_link(item)
         if not title or not published or not link or not window_start <= published <= window_end:
             continue
-        categories = _headline_categories(title)
-        if not finance_feed and not categories:
+        categories = _headline_categories(title, finance_feed=finance_feed)
+        if not categories:
             continue
         stories.append({
             "title": title[:240],

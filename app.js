@@ -38,12 +38,12 @@ let staticDeployment = false;
 let deploymentReady;
 
 const NEWS_CATEGORY_LABELS = {
-  india_policy: "India / policy",
+  india_equities: "Indian equities",
+  india_macro: "India / economy & policy",
   rates_and_inflation: "Rates / inflation",
   commodities: "Commodities",
   global_markets: "Global markets",
-  trade_and_geopolitics: "Trade / geopolitics",
-  economic_data: "Economic data",
+  trade_and_geopolitics: "Trade / supply chains",
 };
 
 function readJournal() {

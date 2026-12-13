@@ -90,6 +90,58 @@ class IndicatorTests(unittest.TestCase):
             [],
         )
 
+    def test_india_macro_and_policy_headlines_are_relevant(self):
+        categories = server._headline_categories("RBI proposes new rules for wilful defaulters")
+        self.assertIn("india_macro", categories)
+
+        categories = server._headline_categories("India-Canada trade pact targets higher exports")
+        self.assertIn("india_macro", categories)
+        self.assertIn("trade_and_geopolitics", categories)
+
+    def test_global_headlines_need_a_clear_indian_market_driver(self):
+        self.assertIn(
+            "rates_and_inflation",
+            server._headline_categories("Federal Reserve rate decision puts pressure on bond yields"),
+        )
+        self.assertIn(
+            "commodities",
+            server._headline_categories("Brent crude oil jumps on Strait of Hormuz shipping risk"),
+        )
+        self.assertIn(
+            "commodities",
+            server._headline_categories("Gold’s structural bull run remains intact", finance_feed=True),
+        )
+        self.assertEqual(
+            server._headline_categories("Gold gets lighter on wallet, heavier on brides", finance_feed=True),
+            [],
+        )
+        self.assertIn(
+            "global_markets",
+            server._headline_categories("US Market Outlook: indices resume slide", finance_feed=True),
+        )
+        self.assertNotIn(
+            "india_equities",
+            server._headline_categories("US Market Outlook: indices resume slide", finance_feed=True),
+        )
+        self.assertEqual(
+            server._headline_categories("Family of slain chef calls for unity across US"),
+            [],
+        )
+        self.assertEqual(
+            server._headline_categories("US government shutdown debate enters third week"),
+            [],
+        )
+
+    def test_financial_feed_keeps_security_headlines_but_not_general_business(self):
+        self.assertIn(
+            "india_equities",
+            server._headline_categories("Titan Company to raise funds through NCDs", finance_feed=True),
+        )
+        self.assertEqual(
+            server._headline_categories("Fashion report highlights regional preferences", finance_feed=True),
+            [],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
