@@ -8,8 +8,10 @@ const resultCopy = document.querySelector("#result-copy");
 const resultDetails = document.querySelector("#result-details");
 const analyzeTab = document.querySelector("#analyze-tab");
 const journalTab = document.querySelector("#journal-tab");
+const nextSessionTab = document.querySelector("#next-session-tab");
 const analyzeView = document.querySelector("#analyze-view");
 const journalView = document.querySelector("#journal-view");
+const nextSessionView = document.querySelector("#next-session-view");
 const journalList = document.querySelector("#journal-list");
 const journalEmpty = document.querySelector("#journal-empty");
 const journalCount = document.querySelector("#journal-count");
@@ -32,8 +34,19 @@ const newsError = document.querySelector("#news-error");
 const newsThemes = document.querySelector("#news-themes");
 const newsItems = document.querySelector("#news-items");
 const newsEmpty = document.querySelector("#news-empty");
+const nextSessionTitle = document.querySelector("#next-session-title");
+const nextSessionStatus = document.querySelector("#next-session-status");
+const nextSessionSummary = document.querySelector("#next-session-summary");
+const nextSessionSnapshot = document.querySelector("#next-session-snapshot");
+const nextSessionDataNote = document.querySelector("#next-session-data-note");
+const weekChart = document.querySelector("#week-chart");
+const nextSessionNewsStatus = document.querySelector("#next-news-status");
+const nextSessionNewsThemes = document.querySelector("#next-news-themes");
+const nextSessionNewsItems = document.querySelector("#next-news-items");
 
 let latestAnalysis = null;
+let latestMarketOutlook = null;
+let latestMorningNews = null;
 let staticDeployment = false;
 let deploymentReady;
 
@@ -94,6 +107,7 @@ async function loadBrokerStatus() {
       connectButton.hidden = true;
       disconnectButton.hidden = true;
       refreshOutlookButton.hidden = true;
+      renderNextSession();
       return;
     }
 
@@ -140,6 +154,7 @@ async function loadBrokerStatus() {
 }
 
 function renderMarketOutlook(data) {
+  latestMarketOutlook = data;
   const direction = data.direction;
   const title = direction === "bullish" ? "Bullish tilt" : direction === "bearish" ? "Bearish tilt" : "Neutral / mixed";
   const directionElement = document.querySelector("#market-direction");
@@ -169,6 +184,7 @@ function renderMarketOutlook(data) {
     historyNote.textContent = `Only ${data.historicalAnalogs.count} prior sessions met this filter in the lookback period. No frequency is shown unless there are at least 10 examples.`;
   }
   marketResult.hidden = false;
+  renderNextSession();
 }
 
 function addThemeChip(container, label) {
@@ -179,6 +195,7 @@ function addThemeChip(container, label) {
 }
 
 function renderMorningNews(data) {
+  latestMorningNews = data;
   const start = new Date(data.windowStart);
   const end = new Date(data.windowEnd);
   const fetched = new Date(data.fetchedAt);
@@ -238,6 +255,191 @@ function renderMorningNews(data) {
     newsItems.append(article);
   }
   newsEmpty.hidden = data.items.length > 0;
+  renderNextSession();
+}
+
+function renderNextSessionNews() {
+  nextSessionNewsItems.replaceChildren();
+  nextSessionNewsThemes.replaceChildren();
+
+  if (!latestMorningNews) {
+    nextSessionNewsStatus.textContent = "The headline snapshot is not available yet. Try refreshing the news from the Outlook tab.";
+    nextSessionNewsThemes.hidden = true;
+    return;
+  }
+
+  const data = latestMorningNews;
+  const fetched = new Date(data.fetchedAt);
+  const fetchedText = Number.isNaN(fetched.getTime())
+    ? "fetch time unavailable"
+    : `${fetched.toLocaleString("en-IN", { timeZone: "Asia/Kolkata", dateStyle: "medium", timeStyle: "short" })} IST`;
+  nextSessionNewsStatus.textContent = data.items.length
+    ? `${data.totalMatched} relevant headlines · snapshot fetched ${fetchedText}. Headline relevance is not a bullish/bearish score.`
+    : `No relevant headlines in the available snapshot · fetched ${fetchedText}. No headlines does not imply a neutral market.`;
+
+  const themeEntries = Object.entries(data.themeCounts).sort((left, right) => right[1] - left[1]);
+  for (const [category, count] of themeEntries) {
+    addThemeChip(nextSessionNewsThemes, `${NEWS_CATEGORY_LABELS[category] || category} · ${count}`);
+  }
+  nextSessionNewsThemes.hidden = themeEntries.length === 0;
+
+  for (const item of data.items.slice(0, 3)) {
+    const article = document.createElement("article");
+    article.className = "next-news-item";
+    const link = document.createElement("a");
+    link.href = item.url;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = item.title;
+    const source = document.createElement("span");
+    source.textContent = item.source;
+    article.append(link, source);
+    nextSessionNewsItems.append(article);
+  }
+}
+
+function renderWeekChart(candles) {
+  weekChart.replaceChildren();
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 360 176");
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "NIFTY 50 candlesticks for the last five completed trading sessions");
+
+  const highs = candles.map((candle) => candle.high);
+  const lows = candles.map((candle) => candle.low);
+  const maxPrice = Math.max(...highs);
+  const minPrice = Math.min(...lows);
+  const priceRange = maxPrice - minPrice || 1;
+  const chartTop = 16;
+  const chartBottom = 126;
+  const priceY = (price) => chartBottom - ((price - minPrice) / priceRange) * (chartBottom - chartTop);
+
+  for (const value of [0.25, 0.5, 0.75]) {
+    const y = chartTop + (chartBottom - chartTop) * value;
+    const gridLine = document.createElementNS(svg.namespaceURI, "line");
+    gridLine.setAttribute("x1", "30");
+    gridLine.setAttribute("x2", "350");
+    gridLine.setAttribute("y1", String(y));
+    gridLine.setAttribute("y2", String(y));
+    gridLine.setAttribute("class", "chart-grid");
+    svg.append(gridLine);
+  }
+
+  candles.forEach((candle, index) => {
+    const x = 56 + index * 64;
+    const wick = document.createElementNS(svg.namespaceURI, "line");
+    wick.setAttribute("x1", String(x));
+    wick.setAttribute("x2", String(x));
+    wick.setAttribute("y1", String(priceY(candle.high)));
+    wick.setAttribute("y2", String(priceY(candle.low)));
+    wick.setAttribute("class", "chart-wick");
+
+    const body = document.createElementNS(svg.namespaceURI, "rect");
+    const openY = priceY(candle.open);
+    const closeY = priceY(candle.close);
+    body.setAttribute("x", String(x - 9));
+    body.setAttribute("y", String(Math.min(openY, closeY)));
+    body.setAttribute("width", "18");
+    body.setAttribute("height", String(Math.max(2, Math.abs(openY - closeY))));
+    body.setAttribute("rx", "1");
+    body.setAttribute("class", candle.close >= candle.open ? "chart-candle-up" : "chart-candle-down");
+
+    const label = document.createElementNS(svg.namespaceURI, "text");
+    const candleDate = new Date(`${candle.date}T12:00:00+05:30`);
+    label.textContent = candleDate.toLocaleDateString("en-IN", {
+      timeZone: "Asia/Kolkata",
+      day: "numeric",
+      month: "short",
+    });
+    label.setAttribute("x", String(x));
+    label.setAttribute("y", "151");
+    label.setAttribute("text-anchor", "middle");
+    label.setAttribute("class", "chart-date");
+    svg.append(wick, body, label);
+  });
+
+  const highLabel = document.createElementNS(svg.namespaceURI, "text");
+  highLabel.textContent = formatPoints(maxPrice);
+  highLabel.setAttribute("x", "4");
+  highLabel.setAttribute("y", String(chartTop + 4));
+  highLabel.setAttribute("class", "chart-price");
+  const lowLabel = document.createElementNS(svg.namespaceURI, "text");
+  lowLabel.textContent = formatPoints(minPrice);
+  lowLabel.setAttribute("x", "4");
+  lowLabel.setAttribute("y", String(chartBottom + 4));
+  lowLabel.setAttribute("class", "chart-price");
+  svg.append(highLabel, lowLabel);
+  weekChart.append(svg);
+}
+
+function renderNextSession() {
+  renderNextSessionNews();
+  nextSessionSnapshot.hidden = true;
+  nextSessionDataNote.textContent = "";
+  nextSessionStatus.className = "watch-status";
+
+  if (!latestMarketOutlook) {
+    nextSessionTitle.textContent = "NIFTY chart data needed";
+    nextSessionStatus.textContent = staticDeployment ? "PUBLIC DEMO" : "KITE NOT CONNECTED";
+    nextSessionSummary.textContent = staticDeployment
+      ? "The public GitHub Pages demo cannot access your Zerodha account or fetch NIFTY candles. Use the local app with Kite connected to build a chart-based watch."
+      : "Connect to Kite in the Outlook tab to load NIFTY 50 historical candles for this watch.";
+    nextSessionDataNote.textContent = "No option side is shown without the five-session chart.";
+    return;
+  }
+
+  const data = latestMarketOutlook;
+  const candles = data.recentCandles;
+  const candlesAreValid = Array.isArray(candles)
+    && candles.length === 5
+    && candles.every((candle) => (
+      typeof candle.date === "string"
+      && ["open", "high", "low", "close"].every((key) => Number.isFinite(candle[key]))
+      && candle.high >= Math.max(candle.open, candle.close)
+      && candle.low <= Math.min(candle.open, candle.close)
+    ));
+
+  if (!candlesAreValid || !Number.isFinite(data.fiveSessionChangePct)) {
+    nextSessionTitle.textContent = "NIFTY chart data incomplete";
+    nextSessionStatus.textContent = "REFRESH NEEDED";
+    nextSessionSummary.textContent = "The latest market response did not include five valid completed daily candles. Refresh the NIFTY outlook before using this screen.";
+    nextSessionDataNote.textContent = "No directional watch is generated from incomplete chart data.";
+    return;
+  }
+
+  const change = data.fiveSessionChangePct;
+  const technicalDirection = data.direction;
+  const weeklyDirection = change > 0 ? "bullish" : change < 0 ? "bearish" : "neutral";
+  const aligned = technicalDirection === weeklyDirection && weeklyDirection !== "neutral";
+  const high = Math.max(...candles.map((candle) => candle.high));
+  const low = Math.min(...candles.map((candle) => candle.low));
+  renderWeekChart(candles);
+
+  if (aligned && technicalDirection === "bullish") {
+    nextSessionTitle.textContent = "Bullish technical watch";
+    nextSessionStatus.textContent = "BULLISH";
+    nextSessionStatus.className = "watch-status bullish";
+    nextSessionSummary.textContent = "The daily technical filter and five-session move both lean higher. A CE scenario is only a watch if live NIFTY confirms above the five-session high; this app cannot check live prices. Without confirmation, there is no setup.";
+  } else if (aligned && technicalDirection === "bearish") {
+    nextSessionTitle.textContent = "Bearish technical watch";
+    nextSessionStatus.textContent = "BEARISH";
+    nextSessionStatus.className = "watch-status bearish";
+    nextSessionSummary.textContent = "The daily technical filter and five-session move both lean lower. A PE scenario is only a watch if live NIFTY confirms below the five-session low; this app cannot check live prices. Without confirmation, there is no setup.";
+  } else {
+    nextSessionTitle.textContent = "Mixed — no option side";
+    nextSessionStatus.textContent = "NO DIRECTION";
+    nextSessionStatus.className = "watch-status mixed";
+    nextSessionSummary.textContent = "The daily technical filter and five-session move do not point in the same direction. No CE or PE scenario is suggested; wait for clearer chart confirmation.";
+  }
+
+  document.querySelector("#next-session-change").textContent = `${change > 0 ? "+" : ""}${change.toFixed(2)}%`;
+  document.querySelector("#next-session-range").textContent = `${formatPoints(low)}–${formatPoints(high)}`;
+  document.querySelector("#next-session-filter").textContent = technicalDirection === "neutral"
+    ? "Mixed / neutral"
+    : `${technicalDirection[0].toUpperCase()}${technicalDirection.slice(1)}`;
+  document.querySelector("#next-session-date").textContent = data.asOf;
+  nextSessionSnapshot.hidden = false;
+  nextSessionDataNote.textContent = "The chart and range use the last five completed trading sessions, which may span calendar weeks around holidays. News is shown as context only and does not change this technical watch.";
 }
 
 async function loadMorningNews() {
@@ -278,6 +480,8 @@ async function loadMarketOutlook() {
         disconnectButton.hidden = true;
         refreshOutlookButton.hidden = true;
         marketResult.hidden = true;
+        latestMarketOutlook = null;
+        renderNextSession();
       }
       throw new Error(payload.error || "Could not retrieve NIFTY historical data.");
     }
@@ -458,16 +662,20 @@ function renderJournal() {
 
 function showView(view) {
   const isMarket = view === "market";
+  const isNextSession = view === "next-session";
   const isAnalyze = view === "analyze";
   marketView.hidden = !isMarket;
+  nextSessionView.hidden = !isNextSession;
   analyzeView.hidden = !isAnalyze;
-  journalView.hidden = isMarket || isAnalyze;
+  journalView.hidden = isMarket || isNextSession || isAnalyze;
   marketTab.classList.toggle("active", isMarket);
+  nextSessionTab.classList.toggle("active", isNextSession);
   analyzeTab.classList.toggle("active", isAnalyze);
-  journalTab.classList.toggle("active", !isMarket && !isAnalyze);
+  journalTab.classList.toggle("active", !isMarket && !isNextSession && !isAnalyze);
   marketTab.setAttribute("aria-selected", String(isMarket));
+  nextSessionTab.setAttribute("aria-selected", String(isNextSession));
   analyzeTab.setAttribute("aria-selected", String(isAnalyze));
-  journalTab.setAttribute("aria-selected", String(!isMarket && !isAnalyze));
+  journalTab.setAttribute("aria-selected", String(!isMarket && !isNextSession && !isAnalyze));
   if (view === "journal") renderJournal();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
@@ -488,6 +696,7 @@ form.addEventListener("submit", (event) => {
 analyzeTab.addEventListener("click", () => showView("analyze"));
 journalTab.addEventListener("click", () => showView("journal"));
 marketTab.addEventListener("click", () => showView("market"));
+nextSessionTab.addEventListener("click", () => showView("next-session"));
 refreshOutlookButton.addEventListener("click", loadMarketOutlook);
 refreshNewsButton.addEventListener("click", loadMorningNews);
 disconnectButton.addEventListener("click", async () => {
@@ -496,6 +705,8 @@ disconnectButton.addEventListener("click", async () => {
     const response = await fetch("/api/disconnect", { method: "POST" });
     if (!response.ok) throw new Error("Could not clear the local Kite session.");
     marketResult.hidden = true;
+    latestMarketOutlook = null;
+    renderNextSession();
     await loadBrokerStatus();
   } catch (error) {
     console.error("Could not disconnect the local Kite session.", error);
@@ -517,6 +728,7 @@ clearJournalButton.addEventListener("click", () => {
 });
 
 renderJournal();
+renderNextSession();
 deploymentReady = loadDeploymentMode();
 loadBrokerStatus();
 loadMorningNews();

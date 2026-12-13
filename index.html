@@ -34,6 +34,7 @@
 
         <nav class="tabs" aria-label="App sections">
           <button class="tab active" id="market-tab" type="button" aria-selected="true">Outlook</button>
+          <button class="tab" id="next-session-tab" type="button" aria-selected="false">Next session</button>
           <button class="tab" id="analyze-tab" type="button" aria-selected="false">Analyze</button>
           <button class="tab" id="journal-tab" type="button" aria-selected="false">Journal <span class="journal-count" id="journal-count">0</span></button>
         </nav>
@@ -123,6 +124,48 @@
               <p><strong>Historical analogs</strong>The app counts prior sessions that met the same EMA/RSI filter and checks the following close. Similar past conditions are context only; market regimes change and past outcomes do not guarantee future results.</p>
             </div>
           </div>
+        </section>
+
+        <section id="next-session-view" class="view" hidden>
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">NEXT NSE SESSION · NIFTY 50</p>
+              <h2>Options watch</h2>
+            </div>
+            <span class="input-tag">CONDITIONAL</span>
+          </div>
+          <p class="section-copy">A technical watch from the last five completed sessions, with the morning headlines shown separately as context. Check the NSE holiday calendar and live prices yourself.</p>
+
+          <article class="next-session-card" aria-live="polite">
+            <div class="next-session-head">
+              <div>
+                <p class="eyebrow">DIRECTIONAL WATCH · NOT A TRADE INSTRUCTION</p>
+                <h2 id="next-session-title">Waiting for NIFTY chart data</h2>
+              </div>
+              <span class="watch-status" id="next-session-status">CHART NEEDED</span>
+            </div>
+            <p class="next-session-summary" id="next-session-summary"></p>
+            <div class="next-session-snapshot" id="next-session-snapshot" hidden>
+              <div class="week-chart" id="week-chart"></div>
+              <div class="market-metrics week-metrics">
+                <div class="metric"><span>5-session change</span><strong id="next-session-change">—</strong></div>
+                <div class="metric"><span>5-session range</span><strong id="next-session-range">—</strong></div>
+                <div class="metric"><span>Technical filter</span><strong id="next-session-filter">—</strong></div>
+                <div class="metric"><span>Last completed candle</span><strong id="next-session-date">—</strong></div>
+              </div>
+            </div>
+            <p class="next-session-data-note" id="next-session-data-note"></p>
+          </article>
+
+          <section class="next-session-news" aria-labelledby="next-news-heading">
+            <p class="eyebrow">HEADLINES · CONTEXT ONLY</p>
+            <h2 id="next-news-heading">Indian-market news</h2>
+            <p class="next-news-status" id="next-news-status">Loading the latest headline snapshot…</p>
+            <div class="news-themes" id="next-news-themes" hidden></div>
+            <div class="next-news-items" id="next-news-items"></div>
+          </section>
+
+          <p class="market-disclaimer">This screen does not select an option contract, strike, entry, stop, or target. The chart filter is descriptive and the headline tags are not sentiment analysis. Options can expire worthless; verify live index and option prices, liquidity, volatility, and your own risk limits before making any decision.</p>
         </section>
 
         <section id="analyze-view" class="view" hidden>

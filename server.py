@@ -318,6 +318,16 @@ def _build_outlook(candles):
         "direction": direction,
         "reason": reason,
         "fiveSessionChangePct": five_session_change,
+        "recentCandles": [
+            {
+                "date": _as_datetime(candle[0]).astimezone(INDIA_TZ).date().isoformat(),
+                "open": float(candle[1]),
+                "high": float(candle[2]),
+                "low": float(candle[3]),
+                "close": float(candle[4]),
+            }
+            for candle in candles[-5:]
+        ],
         "lastCandle": {"pattern": candle_pattern(last_candle)},
         "historicalAnalogs": historical_analogs,
         "lookbackSessions": len(candles),

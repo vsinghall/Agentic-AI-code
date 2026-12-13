@@ -57,6 +57,8 @@ No news MCP server was available or specified in this workspace, so the morning 
 
 - Fetches NIFTY 50 daily candles from Kite Connect and computes EMA 20, EMA 50, and RSI (14).
 - Labels a simple daily trend filter bullish, bearish, or neutral/mixed and explains which conditions matched.
+- Provides a next-session NIFTY technical watch from the last five completed candles; it requires a local Kite connection. The GitHub Pages demo cannot access broker candles.
+- Shows the Indian-market headline snapshot beside the technical watch as context only; headlines are not scored for sentiment and do not alter the chart-based label.
 - Compares the same filter against prior sessions from roughly the most recent year and reports the frequency and average of next-session index closes. At least 10 historical matches are required to show a frequency.
 - Classifies the latest completed daily candle by its open-to-close body as a basic reading aid.
 - Retains the manual options scenario calculator and local analysis journal.
@@ -65,6 +67,6 @@ No news MCP server was available or specified in this workspace, so the morning 
 
 ## Important limitations
 
-This is educational market context, not investment advice, a trade recommendation, or a reliable prediction. The filter is intentionally simple; the historical analog count is descriptive, not a probability that the next session will move in that direction. Past patterns can fail, and index history does not predict option premiums, which are also affected by volatility, time decay, and liquidity. There is no order placement, profit booking, or price alert. The app fetches only historical NIFTY index candles and does not read holdings or account balances.
+This is educational market context, not investment advice, a trade recommendation, or a reliable prediction. The next-session watch requires alignment between the daily technical filter and the last five-session move; it does not select an option contract, strike, entry, stop, or target, and cannot verify live breakout conditions. Headline keywords are relevance tags, not sentiment analysis, and do not affect the technical label. The historical analog count is descriptive, not a probability that the next session will move in that direction. Past patterns can fail, and index history does not predict option premiums, which are also affected by volatility, time decay, and liquidity. There is no order placement, profit booking, or price alert. The app fetches only historical NIFTY index candles and does not read holdings or account balances.
 
 Journal entries are stored locally in the browser and are not encrypted, synced, or backed up. Do not use shared devices for sensitive notes.

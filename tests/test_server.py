@@ -1,6 +1,6 @@
 import io
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 import server
@@ -28,6 +28,27 @@ class IndicatorTests(unittest.TestCase):
         self.assertEqual(result["count"], 4)
         self.assertEqual(result["nextSessionUpPct"], 100)
         self.assertGreater(result["averageNextSessionPct"], 0)
+
+    def test_outlook_includes_five_latest_candles_for_the_next_session_chart(self):
+        start = datetime(2026, 1, 1, tzinfo=server.INDIA_TZ)
+        candles = []
+        for index in range(65):
+            close = 100 + index
+            candles.append([
+                (start + timedelta(days=index)).isoformat(),
+                close - 0.5,
+                close + 1,
+                close - 1,
+                close,
+                1000,
+            ])
+
+        result = server._build_outlook(candles)
+
+        self.assertEqual(len(result["recentCandles"]), 5)
+        self.assertEqual(result["recentCandles"][0]["date"], (start + timedelta(days=60)).date().isoformat())
+        self.assertEqual(result["recentCandles"][-1]["close"], 164.0)
+        self.assertEqual(result["recentCandles"][-1]["high"], 165.0)
 
     def test_candle_body_classification_does_not_infer_a_reversal(self):
         candle = ["2026-01-01T00:00:00+0530", 100, 102, 98, 100.2, 1000]

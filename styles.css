@@ -114,7 +114,7 @@ h1 span { color: var(--green); }
 .notice p { margin: 0; color: #aab3aa; font-size: 11px; line-height: 1.6; }
 .notice strong { color: var(--text); font-weight: 600; }
 
-.tabs { display: flex; gap: 24px; margin: 28px 0 30px; border-bottom: 1px solid var(--line); }
+.tabs { display: flex; gap: 16px; margin: 28px 0 30px; border-bottom: 1px solid var(--line); }
 .tab {
   position: relative;
   display: flex;
@@ -232,6 +232,34 @@ h1 span { color: var(--green); }
 .history-context > strong { display: block; margin-top: 10px; color: var(--green); font: 600 17px "Manrope", sans-serif; }
 .history-context > p:last-child { margin: 6px 0 0; color: var(--muted); font-size: 10px; line-height: 1.6; }
 .market-disclaimer { margin: 12px 0 0; color: #7e887f; font-size: 10px; line-height: 1.6; }
+.next-session-card, .next-session-news { margin-top: 18px; padding: 18px; border: 1px solid #303731; border-radius: 9px; background: var(--panel); }
+.next-session-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.next-session-head h2, .next-session-news h2 { margin: 6px 0 0; font: 700 19px/1.3 "Manrope", sans-serif; letter-spacing: -.45px; }
+.watch-status { flex: 0 0 auto; padding: 6px 8px; border: 1px solid #41463b; border-radius: 5px; color: var(--amber); font: 9px "DM Mono", monospace; letter-spacing: .5px; }
+.watch-status.bullish { border-color: #465438; color: var(--green); }
+.watch-status.bearish { border-color: #553b39; color: var(--red); }
+.watch-status.mixed { color: var(--amber); }
+.next-session-summary { margin: 12px 0 0; color: #b6c0b7; font-size: 12px; line-height: 1.65; }
+.next-session-snapshot { margin-top: 16px; }
+.week-chart { overflow: hidden; border: 1px solid #303731; border-radius: 7px; background: #151915; }
+.week-chart svg { display: block; width: 100%; height: auto; }
+.chart-grid { stroke: #2a302b; stroke-dasharray: 3 5; stroke-width: 1; }
+.chart-wick { stroke: #aab4aa; stroke-width: 1.5; }
+.chart-candle-up { fill: var(--green); }
+.chart-candle-down { fill: var(--red); }
+.chart-date { fill: var(--muted); font: 10px "DM Mono", monospace; }
+.chart-price { fill: var(--subtle); font: 8px "DM Mono", monospace; }
+.week-metrics { margin-top: 12px; }
+.week-metrics .metric strong { font-size: 12px; }
+.next-session-data-note { margin: 12px 0 0; color: var(--subtle); font-size: 10px; line-height: 1.6; }
+.next-session-news { margin-top: 14px; }
+.next-session-news h2 { margin-bottom: 8px; }
+.next-news-status { margin: 0 0 12px; color: var(--muted); font-size: 10px; line-height: 1.6; }
+.next-news-items { margin-top: 10px; }
+.next-news-item { display: flex; flex-direction: column; gap: 5px; padding: 11px 0; border-top: 1px solid #292f2a; }
+.next-news-item a { color: #e0e6dd; font-size: 11px; font-weight: 600; line-height: 1.5; text-decoration: none; }
+.next-news-item a:hover { color: var(--green); text-decoration: underline; }
+.next-news-item span { color: var(--subtle); font: 9px "DM Mono", monospace; }
 .morning-brief { margin-top: 24px; padding: 18px; border: 1px solid #303731; border-radius: 9px; background: var(--panel); }
 .news-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .news-heading h2 { margin: 5px 0 0; font: 700 19px "Manrope", sans-serif; letter-spacing: -.45px; }
@@ -283,6 +311,8 @@ footer { display: flex; justify-content: space-between; gap: 12px; margin-top: 3
 
 @media (max-width: 390px) {
   .app-shell { width: calc(100% - 28px); }
+  .tabs { gap: 10px; }
+  .tab { gap: 5px; font-size: 11px; }
   .form-grid { gap: 12px 9px; }
   .field input, .field select { padding: 0 9px; }
   footer { font-size: 8px; }

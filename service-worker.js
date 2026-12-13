@@ -1,4 +1,4 @@
-const CACHE_NAME = "option-lens-v7";
+const CACHE_NAME = "option-lens-v8";
 const APP_FILES = ["./", "./index.html", "./styles.css", "./app.js", "./manifest.json", "./icon.svg", "./deployment.json", "./news.json"];
 
 self.addEventListener("install", (event) => {
