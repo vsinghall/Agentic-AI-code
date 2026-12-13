@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#101311" />
+    <meta name="description" content="A NIFTY market outlook based on historical daily candles and transparent technical indicators." />
+    <title>Option Lens — NIFTY market outlook</title>
+    <link rel="manifest" href="./manifest.json" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="topbar">
+        <a class="brand" href="#" aria-label="Option Lens home">
+          <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+          <span>option<span class="brand-light">lens</span></span>
+        </a>
+        <div class="mode-badge"><span class="status-dot"></span> READ ONLY</div>
+      </header>
+
+      <main>
+        <section class="intro">
+          <p class="eyebrow">NIFTY 50 · MARKET CONTEXT</p>
+          <h1>Read the trend.<br /><span>Know the context.</span></h1>
+          <p class="intro-copy">A transparent daily-market outlook using historical candles—not a promise about what comes next.</p>
+        </section>
+
+        <div class="notice" role="note">
+          <span class="notice-icon" aria-hidden="true">i</span>
+          <p><strong>Analysis, not a recommendation.</strong> Zerodha connection is read-only. The app does not place orders or book profit.</p>
+        </div>
+
+        <nav class="tabs" aria-label="App sections">
+          <button class="tab active" id="market-tab" type="button" aria-selected="true">Outlook</button>
+          <button class="tab" id="analyze-tab" type="button" aria-selected="false">Analyze</button>
+          <button class="tab" id="journal-tab" type="button" aria-selected="false">Journal <span class="journal-count" id="journal-count">0</span></button>
+        </nav>
+
+        <section id="market-view" class="view">
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">ZERODHA · KITE CONNECT</p>
+              <h2>NIFTY 50 outlook</h2>
+            </div>
+            <span class="input-tag">DAILY</span>
+          </div>
+          <p class="section-copy">Uses the latest completed daily candle and roughly one year of prior sessions. Refresh to fetch an updated view.</p>
+
+          <div class="connect-card">
+            <div class="connect-topline">
+              <span class="connect-indicator" id="connect-indicator"></span>
+              <strong id="broker-status">Checking local Kite connection…</strong>
+              <button class="text-button disconnect-button" id="disconnect-button" type="button" hidden>Disconnect</button>
+            </div>
+            <p id="broker-help">Your Kite API secret stays on this computer's local server. It is never sent to this page.</p>
+            <a class="primary-button connect-button" id="connect-button" href="/kite/login" hidden>Connect Zerodha <span aria-hidden="true">↗</span></a>
+            <p class="form-error" id="market-error" role="alert" hidden></p>
+          </div>
+
+          <button class="secondary-button refresh-button" id="refresh-outlook" type="button" hidden>Refresh NIFTY outlook</button>
+
+          <article class="market-result" id="market-result" aria-live="polite" hidden>
+            <div class="market-result-head">
+              <div>
+                <p class="eyebrow">RULE-BASED DAILY BIAS</p>
+                <h2 id="market-direction">—</h2>
+              </div>
+              <span class="market-date" id="market-date"></span>
+            </div>
+            <p class="market-reason" id="market-reason"></p>
+            <div class="market-metrics">
+              <div class="metric"><span>Last completed close</span><strong id="market-close">—</strong></div>
+              <div class="metric"><span>20-day EMA</span><strong id="market-ema20">—</strong></div>
+              <div class="metric"><span>50-day EMA</span><strong id="market-ema50">—</strong></div>
+              <div class="metric"><span>RSI (14)</span><strong id="market-rsi">—</strong></div>
+              <div class="metric"><span>5-session change</span><strong id="market-five-day">—</strong></div>
+              <div class="metric"><span>Last candle</span><strong id="market-candle">—</strong></div>
+            </div>
+            <div class="history-context">
+              <p class="eyebrow">HOW OFTEN A SIMILAR FILTER WAS FOLLOWED BY AN UP DAY</p>
+              <strong id="market-history">—</strong>
+              <p id="market-history-note"></p>
+            </div>
+            <p class="market-disclaimer">Historical frequency is descriptive, not a forecast or probability of profit. It excludes trading costs and can change with the sample period. Index candles do not include the option premium or its implied volatility.</p>
+          </article>
+
+          <section class="morning-brief" aria-labelledby="news-heading">
+            <div class="news-heading">
+              <div>
+                <p class="eyebrow">INDIA + INTERNATIONAL · IST</p>
+                <h2 id="news-heading">Morning news context</h2>
+              </div>
+              <button class="news-refresh" id="refresh-news" type="button">Refresh</button>
+            </div>
+            <p class="news-window" id="news-window">Loading headlines for the window ending at 09:00 IST…</p>
+            <p class="news-message" id="news-message" role="status" hidden></p>
+            <p class="form-error" id="news-error" role="alert" hidden></p>
+            <div class="news-themes" id="news-themes" hidden></div>
+            <div class="news-items" id="news-items"></div>
+            <div class="news-empty" id="news-empty" hidden>No matching headlines were found in this time window.</div>
+            <p class="news-note">Headlines and topic tags are context only. They are not assigned a bullish/bearish score and do not automatically change the technical bias. RSS feeds can be delayed or incomplete; open the source for full reporting.</p>
+          </section>
+
+          <div class="pattern-guide">
+            <p class="eyebrow">PATTERN READING · QUICK GUIDE</p>
+            <h2>What these readings mean</h2>
+            <div class="guide-item">
+              <span class="guide-number">01</span>
+              <p><strong>Price and moving averages</strong>Price above rising 20-day and 50-day averages can indicate an uptrend; below falling averages can indicate a downtrend. Crosses lag and can whipsaw in sideways markets.</p>
+            </div>
+            <div class="guide-item">
+              <span class="guide-number">02</span>
+              <p><strong>RSI (14)</strong>A momentum measure from 0–100. Around 50 is a rough momentum divider; readings above 70 or below 30 can mean strong momentum or an extended move—not an automatic reversal.</p>
+            </div>
+            <div class="guide-item">
+              <span class="guide-number">03</span>
+              <p><strong>Candles and gaps</strong>Compare open, high, low, and close. A long body shows a larger open-to-close move; a small body shows indecision. One candle alone does not confirm a pattern or predict direction.</p>
+            </div>
+            <div class="guide-item">
+              <span class="guide-number">04</span>
+              <p><strong>Historical analogs</strong>The app counts prior sessions that met the same EMA/RSI filter and checks the following close. Similar past conditions are context only; market regimes change and past outcomes do not guarantee future results.</p>
+            </div>
+          </div>
+        </section>
+
+        <section id="analyze-view" class="view" hidden>
+          <div class="section-heading">
+            <div>
+              <p class="eyebrow">01 / MARKET CHECK</p>
+              <h2>Your market inputs</h2>
+            </div>
+            <span class="input-tag">NIFTY 50</span>
+          </div>
+          <p class="section-copy">Use the same timeframe for spot and both moving averages. Nothing is fetched automatically.</p>
+
+          <form id="analysis-form" novalidate>
+            <div class="form-grid">
+              <label class="field">
+                <span>Spot price <small>₹</small></span>
+                <input name="spot" type="number" min="0.01" step="0.05" inputmode="decimal" placeholder="e.g. 24,500" required />
+              </label>
+              <label class="field">
+                <span>EMA 20 <small>₹</small></span>
+                <input name="ema20" type="number" min="0.01" step="0.05" inputmode="decimal" placeholder="Enter value" required />
+              </label>
+              <label class="field">
+                <span>EMA 50 <small>₹</small></span>
+                <input name="ema50" type="number" min="0.01" step="0.05" inputmode="decimal" placeholder="Enter value" required />
+              </label>
+              <label class="field">
+                <span>RSI (14) <small>0–100</small></span>
+                <input name="rsi" type="number" min="0" max="100" step="0.1" inputmode="decimal" placeholder="e.g. 56" required />
+              </label>
+            </div>
+
+            <div class="divider"></div>
+            <div class="section-heading compact">
+              <div>
+                <p class="eyebrow">02 / YOUR SCENARIO</p>
+                <h2>Plan the option</h2>
+              </div>
+            </div>
+            <div class="form-grid">
+              <label class="field">
+                <span>Option side</span>
+                <select name="side">
+                  <option value="call">Call (CE)</option>
+                  <option value="put">Put (PE)</option>
+                </select>
+              </label>
+              <label class="field">
+                <span>Premium <small>₹ / unit</small></span>
+                <input name="premium" type="number" min="0.05" step="0.05" inputmode="decimal" placeholder="Your observed price" required />
+              </label>
+              <label class="field">
+                <span>Lots</span>
+                <input name="lots" type="number" min="1" step="1" inputmode="numeric" placeholder="e.g. 1" required />
+              </label>
+              <label class="field">
+                <span>Units per lot</span>
+                <input name="lotSize" type="number" min="1" step="1" inputmode="numeric" placeholder="Check current lot size" required />
+              </label>
+              <label class="field">
+                <span>Stop below premium <small>%</small></span>
+                <input name="stopPercent" type="number" min="0.1" max="99" step="0.1" inputmode="decimal" placeholder="Set your own" required />
+              </label>
+              <label class="field">
+                <span>Target above premium <small>%</small></span>
+                <input name="targetPercent" type="number" min="0.1" max="500" step="0.1" inputmode="decimal" placeholder="Set your own" required />
+              </label>
+            </div>
+            <button class="primary-button" type="submit">
+              Analyze my inputs <span aria-hidden="true">↗</span>
+            </button>
+            <p class="form-error" id="form-error" role="alert" hidden></p>
+          </form>
+
+          <section class="result-card empty-result" id="result-card" aria-live="polite">
+            <div class="result-topline">
+              <span class="eyebrow">SCREENING RESULT</span>
+              <span class="result-status" id="result-status">AWAITING INPUT</span>
+            </div>
+            <h2 id="result-title">Your analysis will appear here</h2>
+            <p class="result-copy" id="result-copy">Enter your market readings and scenario to check the rule conditions and plan possible exit levels.</p>
+            <div class="result-details" id="result-details" hidden></div>
+          </section>
+
+          <div class="risk-note">
+            <span class="risk-symbol" aria-hidden="true">!</span>
+            <p><strong>Options can expire worthless.</strong> A stop order may execute at a worse price during gaps or fast markets. The planned stop loss below is not guaranteed; the full premium paid may be lost. Figures exclude charges, taxes, and slippage.</p>
+          </div>
+        </section>
+
+        <section id="journal-view" class="view" hidden>
+          <div class="section-heading journal-heading">
+            <div>
+              <p class="eyebrow">YOUR DEVICE ONLY</p>
+              <h2>Analysis journal</h2>
+            </div>
+            <button class="text-button" id="clear-journal" type="button" hidden>Clear</button>
+          </div>
+          <p class="section-copy">Saved screening snapshots stay in this browser on this device. They are not trading records.</p>
+          <p class="form-error" id="journal-error" role="alert" hidden></p>
+          <div class="journal-list" id="journal-list"></div>
+          <div class="journal-empty" id="journal-empty">
+            <span class="empty-mark" aria-hidden="true">↗</span>
+            <h3>No saved analyses</h3>
+            <p>Run an analysis and choose “Save to journal” to keep a private snapshot on this device.</p>
+            <button class="secondary-button" id="back-to-analyze" type="button">Start an analysis</button>
+          </div>
+        </section>
+      </main>
+
+      <footer>
+        <span>OPTION LENS <span class="footer-dot">·</span> EARLY ACCESS</span>
+        <span>For educational screening only</span>
+      </footer>
+    </div>
+    <script src="./app.js"></script>
+  </body>
+</html>
